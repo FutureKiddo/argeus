@@ -365,7 +365,7 @@ class FlujosTest {
     @Test fun atrasDesdeCadaPagina() {
         val b = compose.montar()
         val t = b.tomas.first { it.estado == Toma.Estado.GUARDADA }
-        for (r in listOf(Ruta.Carrete, Ruta.Ajustes, Ruta.Papelera, Ruta.Repaso, Ruta.Foto(t.id), Ruta.Revelado(t.id), Ruta.Collage(b.tomas.take(3).map { it.id }))) {
+        for (r in listOf(Ruta.Carrete, Ruta.Ajustes, Ruta.Papelera, Ruta.Repaso, Ruta.Ordenar, Ruta.Foto(t.id), Ruta.Revelado(t.id), Ruta.Collage(b.tomas.take(3).map { it.id }))) {
             compose.runOnIdle { b.nav.ir(r) }
             compose.waitForIdle()
             atrasDelSistema()

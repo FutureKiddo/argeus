@@ -161,6 +161,27 @@ fun PantallaCarrete(amb: Ambiente) {
             }
             }
         }
+        // las fotos del móvil (no solo las de Iridia), una a una como cartas
+        if (!eligiendo) item(span = { GridItemSpan(maxLineSpan) }, key = "ordenar") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+                    .entrada(1, nueva)
+                    .pulsable(Sonido.Abrir, Haptica.Toque, etiqueta = "Ordenar las fotos del móvil") { nav.ir(Ruta.Ordenar) }
+                    .panel(Colores.Panel, 22.dp)
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Colores.Panel2), contentAlignment = Alignment.Center) { Icono(Iconos.ordenar, Colores.Iris, tam = 22.dp) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    BasicText("Ordenar las fotos del móvil", style = fuerte(15.sp))
+                    BasicText("Desliza: te la quedas, a una carpeta o a la papelera", style = texto(13.sp, Colores.Gris))
+                }
+                Icono(Iconos.derecha, Colores.Gris2, tam = 18.dp)
+            }
+        }
         if (vivas.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "vacio") {
                 Column(Modifier.fillMaxWidth().padding(vertical = 40.dp).entrada(1, nueva), horizontalAlignment = Alignment.CenterHorizontally) {

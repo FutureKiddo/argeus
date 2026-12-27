@@ -208,6 +208,7 @@ class CapturasTest(private val datos: String, private val letra: Float) {
     @Test fun carrete() = pagina(Ruta.Carrete, "carrete")
     @Test fun ajustes() = pagina(Ruta.Ajustes, "ajustes")
     @Test fun papelera() = pagina(Ruta.Papelera, "papelera")
+    @Test fun ordenar() = pagina(Ruta.Ordenar, "ordenar", conScroll = false)
 
     /** Con fotos por repasar sale la primera tarjeta; sin ninguna, la pantalla del final. */
     @Test fun repaso() = pagina(Ruta.Repaso, "repaso", conScroll = false)

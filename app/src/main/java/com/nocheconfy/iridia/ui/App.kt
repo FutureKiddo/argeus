@@ -53,6 +53,7 @@ import com.nocheconfy.iridia.ui.pantallas.PantallaAjustes
 import com.nocheconfy.iridia.ui.pantallas.PantallaCarrete
 import com.nocheconfy.iridia.ui.pantallas.PantallaCollage
 import com.nocheconfy.iridia.ui.pantallas.PantallaFoto
+import com.nocheconfy.iridia.ui.pantallas.PantallaOrdenar
 import com.nocheconfy.iridia.ui.pantallas.PantallaPapelera
 import com.nocheconfy.iridia.ui.pantallas.PantallaRepaso
 import com.nocheconfy.iridia.ui.pantallas.PantallaRevelado
@@ -82,6 +83,8 @@ sealed interface Ruta {
     data object Ajustes : Ruta { override val nivel = 1 }
     data object Repaso : Ruta { override val nivel = 2 }
     data object Papelera : Ruta { override val nivel = 2 }
+    /** «Ordenar fotos»: las de la galería del móvil, una a una como cartas. */
+    data object Ordenar : Ruta { override val nivel = 2 }
     data class Foto(val id: String) : Ruta { override val nivel = 2 }
     data class Revelado(val id: String) : Ruta { override val nivel = 3 }
     data class Collage(val ids: List<String>) : Ruta { override val nivel = 2 }
@@ -171,6 +174,8 @@ class Ambiente(
     val ponerPrefs: (Preferencias) -> Unit,
     /** Elegir una foto de la galería para usarla de guía (la real abre el selector del sistema). */
     val elegirFotoGuia: () -> Unit,
+    /** La galería del móvil, para «Ordenar fotos». */
+    val galeria: Galeria = com.nocheconfy.iridia.ui.demo.GaleriaDemo(),
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -181,11 +186,13 @@ fun AppIridia(
     prefsIniciales: Preferencias = Preferencias(),
     alCambiarPrefs: (Preferencias) -> Unit = {},
     elegirFotoGuia: () -> Unit = {},
+    galeria: Galeria? = null,
 ) {
     val sentidos = LocalSentidos.current
     val menos = LocalMenosMovimiento.current
     var prefs by remember { mutableStateOf(prefsIniciales) }
-    val amb = remember(acc, nav) { Ambiente(acc, nav, { prefs }, { prefs = it; alCambiarPrefs(it) }, elegirFotoGuia) }
+    val gal = galeria ?: remember { com.nocheconfy.iridia.ui.demo.GaleriaDemo() }
+    val amb = remember(acc, nav, gal) { Ambiente(acc, nav, { prefs }, { prefs = it; alCambiarPrefs(it) }, elegirFotoGuia, gal) }
     val scope = rememberCoroutineScope()
     val densidad = LocalDensity.current
 
@@ -266,6 +273,7 @@ fun AppIridia(
                                 Ruta.Ajustes -> PantallaAjustes(amb)
                                 Ruta.Repaso -> PantallaRepaso(amb)
                                 Ruta.Papelera -> PantallaPapelera(amb)
+                                Ruta.Ordenar -> PantallaOrdenar(amb)
                                 is Ruta.Foto -> PantallaFoto(amb, ruta.id)
                                 is Ruta.Revelado -> PantallaRevelado(amb, ruta.id)
                                 is Ruta.Collage -> PantallaCollage(amb, ruta.ids)

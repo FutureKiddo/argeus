@@ -43,7 +43,7 @@ class SentidosDePrueba : Sentidos {
 }
 
 /** Todo lo de una prueba: los datos (la demo), la navegación, lo que ha sonado y las preferencias. */
-class Banco(val nav: Navegacion, val sentidos: SentidosDePrueba, var prefs: Preferencias) {
+class Banco(val nav: Navegacion, val sentidos: SentidosDePrueba, var prefs: Preferencias, val galeria: com.nocheconfy.iridia.ui.demo.GaleriaDemo) {
     lateinit var acc: AccionesDemo
     val tomas: List<Toma> get() = acc.tomas.value
     fun toma(id: String) = tomas.first { it.id == id }
@@ -93,8 +93,11 @@ fun ComposeContentTestRule.montar(
     guion: Boolean = false,
     prefs: Preferencias = Preferencias(),
     escena: Escenas.Escena = AccionesDemo.ESCENA_VISOR,
+    /** La galería del móvil para «Ordenar fotos» (las miniaturas se pintan en el mismo hilo). */
+    galeria: com.nocheconfy.iridia.ui.demo.GaleriaDemo = com.nocheconfy.iridia.ui.demo.GaleriaDemo(trabajo = EmptyCoroutineContext),
+    galeriaDeApp: Galeria = galeria,
 ): Banco {
-    val b = Banco(Navegacion(inicio), SentidosDePrueba(), prefs)
+    val b = Banco(Navegacion(inicio), SentidosDePrueba(), prefs, galeria)
     setContent {
         val ambito = rememberCoroutineScope()
         val acc = remember {
@@ -106,7 +109,7 @@ fun ComposeContentTestRule.montar(
             LocalImagenCamara provides { m, matriz -> ImagenDemo(m, matriz, escena) },
         ) {
             TemaIridia(menos, b.sentidos, bucles) {
-                AppIridia(acc, b.nav, prefs, alCambiarPrefs = { b.prefs = it }, elegirFotoGuia = { acc.guiaDeUnaFoto() })
+                AppIridia(acc, b.nav, prefs, alCambiarPrefs = { b.prefs = it }, elegirFotoGuia = { acc.guiaDeUnaFoto() }, galeria = galeriaDeApp)
             }
         }
     }

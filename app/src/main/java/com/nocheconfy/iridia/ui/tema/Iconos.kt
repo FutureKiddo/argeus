@@ -78,6 +78,15 @@ object Iconos {
     val collage = icono("collage", "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z")
     val barajar = icono("barajar", "M4 7h3.5c4 0 5 10 9 10H20M4 17h3.5c1.6 0 2.6-1.6 3.5-3.6M13 9.6C13.9 8 14.9 7 16.5 7H20M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5")
     val guia = icono("guia", "M12 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM12 9v6M6 7l6 3 6-5M9 21l3-6 3 6")
+
+    // ---- ordenar fotos
+    /** Tres cartas en abanico: «Ordenar fotos». */
+    val ordenar = icono("ordenar", "M8 6.5h8a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 19V8A1.5 1.5 0 0 1 8 6.5zM9 3.5h6M4 9.5v7M20 9.5v7")
+    val carpeta = icono("carpeta", "M3.5 7.5V18a1.5 1.5 0 0 0 1.5 1.5h14a1.5 1.5 0 0 0 1.5-1.5V9.5A1.5 1.5 0 0 0 19 8h-7l-2-2.5H5A1.5 1.5 0 0 0 3.5 7z")
+    /** Un destello de cuatro puntas: lo que sugiere Iridia. */
+    val chispa = icono("chispa", "M12 3.5l1.9 5.4 5.6 2.1-5.6 2.1L12 18.5l-1.9-5.4L4.5 11l5.6-2.1zM18.5 17v4M16.5 19h4")
+    val abajo = icono("abajo", "M6 9.5l6 6 6-6")
+    val arriba = icono("arriba", "M6 14.5l6-6 6 6")
 }
 
 @Composable

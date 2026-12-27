@@ -94,12 +94,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 if (demo) AccionesDemo(ambito, prueba = prueba, buscarCaras = if (prueba != null) { img -> carasDe(img) } else null)
                 else AccionesReales(applicationContext, ambito).also { reales = it; it.estudio.camara.espejo = prefsGuardadas.espejo }
             }
-            DisposableEffect(Unit) { onDispose { reales?.cerrar(); reales = null } }
+            // «Ordenar fotos»: la galería de verdad también con la cámara de prueba (para probarlo en el emulador)
+            val galeria: Galeria = remember { if (demo && prueba == null) com.nocheconfy.iridia.ui.demo.GaleriaDemo() else com.nocheconfy.iridia.galeria.GaleriaReal(applicationContext) }
+            DisposableEffect(Unit) { onDispose { reales?.cerrar(); reales = null; (galeria as? com.nocheconfy.iridia.galeria.GaleriaReal)?.cerrar() } }
             LaunchedEffect(Unit) {
                 if (compartidas.isNotEmpty()) { reales?.guiaDesde(compartidas); compartidas = emptyList() }
             }
             // de la galería se pueden elegir varias a la vez (hasta 12): todas quedan guardadas como guías
-            val galeria = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) { uris ->
+            val selector = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(12)) { uris ->
                 if (uris.isNotEmpty()) reales?.guiaDesde(uris) ?: (acc as? AccionesDemo)?.guiaDeUnaFoto()
             }
             val imagen: @Composable (Modifier, FloatArray) -> Unit =
@@ -111,7 +113,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                         acc, nav,
                         prefsIniciales = prefsGuardadas,
                         alCambiarPrefs = { p -> guardarPrefs(this, p); reales?.estudio?.camara?.espejo = p.espejo },
-                        elegirFotoGuia = { galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        elegirFotoGuia = { selector.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        galeria = galeria,
                     )
                 }
             }

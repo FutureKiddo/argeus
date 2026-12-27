@@ -24,6 +24,7 @@ class TabletaTest {
             listOf(Ruta.Carrete, Ruta.Foto(t.id)) to "foto",
             listOf(Ruta.Carrete, Ruta.Foto(t.id), Ruta.Revelado(t.id)) to "revelado",
             listOf(Ruta.Carrete, Ruta.Repaso) to "repaso",
+            listOf(Ruta.Carrete, Ruta.Ordenar) to "ordenar",
             listOf(Ruta.Ajustes) to "ajustes",
             listOf(Ruta.Ajustes, Ruta.Papelera) to "papelera",
             listOf(Ruta.Carrete, Ruta.Collage(Datos.tipico().filter { it.estado != com.nocheconfy.iridia.logica.Toma.Estado.DESCARTADA }.take(4).map { it.id })) to "collage",
