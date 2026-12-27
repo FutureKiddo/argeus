@@ -1,3 +1,4 @@
+import java.io.File
 import java.time.Duration
 import java.util.Properties
 
@@ -21,8 +22,8 @@ android {
         applicationId = "com.nocheconfy.iridia"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
         // el A57 (arm64) y BlueStacks para probar (x86_64): sin las demás el APK pesa la mitad
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -31,6 +32,7 @@ android {
         create("propia") {
             if (!clave.isEmpty) {
                 storeFile = file(clave.getProperty("storeFile"))
+                storeType = clave.getProperty("storeType")
                 storePassword = clave.getProperty("storePassword")
                 keyAlias = clave.getProperty("keyAlias")
                 keyPassword = clave.getProperty("keyPassword")
@@ -73,6 +75,110 @@ android {
     }
 }
 
+val firmarReleaseConRotacion = tasks.register("firmarReleaseConRotacion") {
+    val apkRelease = layout.buildDirectory.file("outputs/apk/release/app-release.apk")
+
+    doLast {
+        check(!clave.isEmpty) { "Falta key.properties: no se puede firmar el APK release con rotación." }
+
+        val keystore = rootProject.file(checkNotNull(clave.getProperty("storeFile")))
+        val lineage = File(checkNotNull(clave.getProperty("lineageFile")))
+        val debugKeystore = File(System.getProperty("user.home"), ".android/debug.keystore")
+        val buildTools = File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}")
+        val apksigner = File(buildTools, "lib/apksigner.jar")
+        val java = File(
+            File(System.getProperty("java.home"), "bin"),
+            if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "java.exe" else "java",
+        )
+        val apk = apkRelease.get().asFile
+        val rotatedApk = File(apk.parentFile, "app-release-rotated.apk")
+
+        check(keystore.isFile) { "No se encuentra el almacén de la clave Iridia: $keystore" }
+        check(lineage.isFile) { "No se encuentra la cadena de rotación: $lineage" }
+        check(debugKeystore.isFile) { "No se encuentra la clave antigua de Android Debug: $debugKeystore" }
+        check(apksigner.isFile) { "No se encuentra apksigner: $apksigner" }
+        check(java.isFile) { "No se encuentra Java: $java" }
+        check(apk.isFile) { "No se encuentra el APK release: $apk" }
+        check(!rotatedApk.exists() || rotatedApk.delete()) { "No se pudo retirar el APK temporal anterior." }
+
+        val storePassword = checkNotNull(clave.getProperty("storePassword"))
+        val keyPassword = checkNotNull(clave.getProperty("keyPassword"))
+        val keyAlias = checkNotNull(clave.getProperty("keyAlias"))
+        val javaCommand = listOf(
+            java.absolutePath,
+            "-jar",
+            apksigner.absolutePath,
+            "sign",
+            "--ks",
+            debugKeystore.absolutePath,
+            "--ks-key-alias",
+            "androiddebugkey",
+            "--ks-pass",
+            "pass:android",
+            "--key-pass",
+            "pass:android",
+            "--next-signer",
+            "--ks",
+            keystore.absolutePath,
+            "--ks-key-alias",
+            keyAlias,
+            "--ks-pass",
+            "env:IRIDIA_STORE_PASS",
+            "--key-pass",
+            "env:IRIDIA_KEY_PASS",
+            "--lineage",
+            lineage.absolutePath,
+            "--rotation-min-sdk-version",
+            "29",
+            "--v4-signing-enabled",
+            "false",
+            "--out",
+            rotatedApk.absolutePath,
+            apk.absolutePath,
+        )
+
+        fun runCommand(arguments: List<String>, environment: Map<String, String> = emptyMap()): Int {
+            val process = ProcessBuilder(arguments)
+                .directory(rootProject.projectDir)
+            process.environment().putAll(environment)
+            process.inheritIO()
+            return process.start().waitFor()
+        }
+
+        check(
+            runCommand(
+                javaCommand,
+                mapOf(
+                    "IRIDIA_STORE_PASS" to storePassword,
+                    "IRIDIA_KEY_PASS" to keyPassword,
+                ),
+            ) == 0,
+        ) { "apksigner no pudo firmar el APK con la rotación." }
+
+        val verifyCommand = listOf(
+            java.absolutePath,
+            "-jar",
+            apksigner.absolutePath,
+            "verify",
+            "--verbose",
+            "--print-certs",
+            "--min-sdk-version",
+            "29",
+            rotatedApk.absolutePath,
+        )
+        check(runCommand(verifyCommand) == 0) { "La firma rotada no pasó la verificación de apksigner." }
+        rotatedApk.copyTo(apk, overwrite = true)
+        check(rotatedApk.delete()) { "No se pudo retirar el APK temporal rotado." }
+        File(rotatedApk.parentFile, "${rotatedApk.name}.idsig").delete()
+    }
+}
+
+tasks.configureEach {
+    if (name == "packageRelease") {
+        finalizedBy(firmarReleaseConRotacion)
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
@@ -82,6 +188,7 @@ kotlin {
 dependencies {
     val compose = "1.11.0-beta02"
     val camara = "1.6.1"
+    val workManager = "2.12.0"
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose-android:2.10.0")
@@ -101,6 +208,8 @@ dependencies {
     implementation("com.google.mlkit:pose-detection-accurate:18.0.0-beta5")
     implementation("com.google.mlkit:face-detection:16.1.7")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("androidx.work:work-runtime-ktx:$workManager")
+    implementation("androidx.work:work-multiprocess:$workManager")
     // Y las cosas que no son personas (un perro, un plato, una planta) para «Buscar foto»: el modelo base va dentro.
     implementation("com.google.mlkit:object-detection:17.0.2")
     // Copiar los datos de la foto (objetivo, ISO, fecha…) al revelado.

@@ -26,9 +26,10 @@ App de Android en Kotlin con Jetpack Compose, CameraX y ML Kit.
 ```bash
 ./gradlew testDebugUnitTest   # los tests
 ./gradlew assembleDebug       # una APK de pruebas
+./gradlew assembleRelease     # APK release con rotación de firma
 ```
 
-La APK firmada necesita una clave propia en `key.properties`, que no está en el repositorio.
+La APK release necesita `key.properties` (ignorado por Git) con la clave propia y `lineageFile`, que apunta a la cadena V3 desde el certificado anterior. Mantén el almacén y la cadena fuera del repositorio; el release falla si no puede firmar y verificar la rotación.
 
 ## Licencia
 
