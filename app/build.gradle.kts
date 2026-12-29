@@ -22,8 +22,8 @@ android {
         applicationId = "com.nocheconfy.iridia"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0"
         // el A57 (arm64) y BlueStacks para probar (x86_64): sin las demás el APK pesa la mitad
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

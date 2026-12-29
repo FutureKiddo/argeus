@@ -300,6 +300,8 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
         Revelar.exportar(contexto, File(t.archivo), t.revelado, t.datos).also { base.marcarExportada(t.id, it.toString()) }
     }
 
+    fun uriExportada(id: String): String? = base.exportada(id)
+
     /** Las tomas de esta sesión, para repasarlas deslizando. */
     fun tomasDeLaSesion(): List<Toma> = base.tomas(sesion = _estado.value.sesion)
 

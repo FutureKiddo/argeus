@@ -152,6 +152,8 @@ class AccionesDemo(
         ),
     )
     val exportadas = mutableListOf<String>()
+    /** Las que se han pasado a Elysium con «Mandar al PC» (en la demo no sale nada del móvil). */
+    val alPc = mutableListOf<String>()
     val collages = mutableListOf<com.nocheconfy.iridia.logica.Collage>()
     private var enfoques = 0
     private var guion: Job? = null
@@ -407,6 +409,12 @@ class AccionesDemo(
     }
 
     override fun limpiarError() = cambiar { it.copy(error = null) }
+
+    override suspend fun mandarAlPc(id: String): String? {
+        delay(300)
+        alPc += id
+        return null
+    }
 
     override suspend fun exportar(id: String): String? {
         delay(900)

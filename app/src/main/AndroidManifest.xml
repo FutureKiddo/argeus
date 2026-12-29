@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <queries>
+        <package android:name="com.nocheconfy.elysium" />
+    </queries>
+
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
 
@@ -17,6 +21,10 @@
         android:label="@string/app_name"
         android:largeHeap="true"
         android:theme="@style/Tema">
+
+        <receiver android:name=".integracion.ReceptorFotosElysium" android:exported="true">
+            <intent-filter><action android:name="com.nocheconfy.elysium.FOTOS_ESTADO" /></intent-filter>
+        </receiver>
 
         <activity
             android:name=".ui.MainActivity"

@@ -73,6 +73,10 @@ class Base(contexto: Context) : SQLiteOpenHelper(contexto, "iridia.db", null, 1)
         writableDatabase.update("tomas", ContentValues().apply { put("exportada", uri) }, "id = ?", arrayOf(id))
     }
 
+    fun exportada(id: String): String? = readableDatabase.query("tomas", arrayOf("exportada"), "id = ?", arrayOf(id), null, null, null).use { c ->
+        if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null
+    }
+
     fun tomas(sesion: String? = null, estado: Toma.Estado? = null): List<Toma> {
         val donde = listOfNotNull(sesion?.let { "sesion = ?" }, estado?.let { "estado = ?" }).joinToString(" AND ").ifEmpty { null }
         val args = listOfNotNull(sesion, estado?.name).toTypedArray().ifEmpty { null }

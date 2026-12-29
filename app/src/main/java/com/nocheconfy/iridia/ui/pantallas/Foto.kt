@@ -28,6 +28,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,12 +42,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nocheconfy.iridia.logica.Pelicula
 import com.nocheconfy.iridia.logica.Toma
+import com.nocheconfy.iridia.integracion.ElysiumFotos
 import com.nocheconfy.iridia.ui.Ambiente
 import com.nocheconfy.iridia.ui.Ruta
 import com.nocheconfy.iridia.ui.Textos
@@ -75,6 +78,8 @@ fun PantallaFoto(amb: Ambiente, id: String) {
     val acc = amb.acc
     val nav = amb.nav
     val sentidos = LocalSentidos.current
+    val context = LocalContext.current
+    val elysiumDisponible = remember { ElysiumFotos.instalada(context) }
     val tomas by acc.tomas.collectAsState()
     val vivas = remember(tomas) { tomas.filter { it.estado != Toma.Estado.DESCARTADA } }
     if (vivas.isEmpty()) { LaunchedEffect(Unit) { nav.volver() }; return }
@@ -183,6 +188,51 @@ fun PantallaFoto(amb: Ambiente, id: String) {
                 val peli = Pelicula.porId(t.revelado.pelicula)
                 val ficha = listOf(peli.nombre.takeIf { peli != Pelicula.NATURAL }, t.datos.ficha().ifEmpty { null }).filterNotNull().joinToString(" · ")
                 if (ficha.isNotEmpty()) BasicText(ficha, style = texto(13.sp, Colores.Tinta2).copy(textAlign = TextAlign.Center))
+                // «Mandar al PC» (solo con Elysium instalado): cómo va lo dice Elysium, que contesta a ReceptorFotosElysium
+                if (elysiumDisponible) {
+                    var estadoPc by remember(t.id) { mutableStateOf(ElysiumFotos.estado(context, t.id)) }
+                    var enviando by remember(t.id) { mutableStateOf(false) }
+                    DisposableEffect(t.id) {
+                        val dejar = ElysiumFotos.escuchar(context) { estadoPc = ElysiumFotos.estado(context, t.id) }
+                        onDispose { dejar() }
+                    }
+                    val e = estadoPc
+                    val arreglo = e?.pantalla
+                    Spacer(Modifier.height(10.dp))
+                    PildoraOscura(
+                        when {
+                            enviando -> "Preparando la foto…"
+                            e == ElysiumFotos.Estado.EN_EL_PC -> "En el PC"
+                            arreglo != null -> "Abrir Elysium"
+                            else -> "Mandar al PC"
+                        },
+                        Modifier.fillMaxWidth(),
+                        icono = if (e == ElysiumFotos.Estado.EN_EL_PC) Iconos.hecho else Iconos.compartir,
+                        // «En el PC» se puede volver a pulsar: si se borró del PC, Elysium la repone (si sigue allí, no manda nada)
+                        habilitado = !enviando,
+                    ) {
+                        if (arreglo != null) {
+                            if (!ElysiumFotos.abrir(context, arreglo)) nav.avisar("No se ha podido abrir Elysium")
+                            return@PildoraOscura
+                        }
+                        val yaEstaba = e == ElysiumFotos.Estado.EN_EL_PC
+                        enviando = true
+                        scope.launch {
+                            val error = acc.mandarAlPc(t.id)
+                            enviando = false
+                            if (error != null) { sentidos.oir(Sonido.Error); nav.avisar(error) }
+                            else {
+                                estadoPc = ElysiumFotos.estado(context, t.id) ?: ElysiumFotos.Estado.EN_COLA
+                                nav.avisar(if (yaEstaba) "Elysium mirará si sigue en tu PC y, si no, la repone" else "Pasada a Elysium: irá a tu PC")
+                            }
+                        }
+                    }
+                    val linea = if (e == ElysiumFotos.Estado.EN_EL_PC) "Si la borras del PC, tócalo para mandarla otra vez" else e?.texto?.takeIf { it.isNotEmpty() }
+                    if (linea != null) {
+                        Spacer(Modifier.height(6.dp))
+                        BasicText(linea, style = texto(13.sp, Colores.Gris).copy(textAlign = TextAlign.Center))
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     PildoraOscura("Papelera", Modifier.weight(1f), icono = Iconos.papelera, sonido = Sonido.Pasar, haptica = Haptica.Rechazar) {

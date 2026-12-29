@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import com.nocheconfy.iridia.integracion.ElysiumFotos
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -167,7 +168,15 @@ fun PantallaRevelado(amb: Ambiente, id: String) {
                     acc.revelado(id, r)
                     val error = acc.exportar(id)
                     guardando = false
-                    if (error == null) { sentidos.oir(Sonido.Revelar); sentidos.sentir(Haptica.Confirmar, vista); nav.avisar("Guardada en tu galería (Imágenes/Iridia)") }
+                    if (error == null) {
+                        sentidos.oir(Sonido.Revelar); sentidos.sentir(Haptica.Confirmar, vista)
+                        // con Elysium instalado y el envío apagado, se ofrece una sola vez (y esta va también)
+                        if (ElysiumFotos.ofrecerUnaVez(ctx)) nav.avisar("Guardada en tu galería · también puede ir a tu PC", "Activar") {
+                            ElysiumFotos.ponerAuto(ctx, true)
+                            scope.launch { acc.mandarAlPc(id)?.let { nav.avisar(it) } }
+                        }
+                        else nav.avisar("Guardada en tu galería (Imágenes/Iridia)")
+                    }
                     else { sentidos.oir(Sonido.Error); nav.avisar(error) }
                 }
             }

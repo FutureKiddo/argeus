@@ -16,6 +16,10 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nocheconfy.iridia.logica.Papelera
 import com.nocheconfy.iridia.logica.Toma
+import com.nocheconfy.iridia.integracion.ElysiumFotos
 import com.nocheconfy.iridia.ui.Ambiente
 import com.nocheconfy.iridia.ui.Ruta
 import com.nocheconfy.iridia.ui.Textos
@@ -51,6 +56,7 @@ import kotlinx.coroutines.launch
 /** AJUSTES: lo que se ve en la cámara, cómo dispara la guía, el sonido y la papelera. */
 @Composable
 fun PantallaAjustes(amb: Ambiente) {
+    val context = LocalContext.current
     val nav = amb.nav
     val sentidos = LocalSentidos.current
     val sonido by sentidos.sonido.collectAsState()
@@ -60,6 +66,8 @@ fun PantallaAjustes(amb: Ambiente) {
     val scope = rememberCoroutineScope()
     val recien = recienAbierta()
     val enPapelera = tomas.count { it.estado == Toma.Estado.DESCARTADA }
+    var mandarElysiumAuto by remember { mutableStateOf(ElysiumFotos.auto(context)) }
+    val elysiumDisponible = remember { ElysiumFotos.instalada(context) }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = rellenoPagina(abajo = 40.dp)) {
         item("cabecera") { Cabecera(amb, Modifier.entrada(0, recien)) }
@@ -125,6 +133,13 @@ fun PantallaAjustes(amb: Ambiente) {
                     Icono(Iconos.derecha, Colores.Gris2, tam = 18.dp)
                 }
                 Opcion(Iconos.descargar, "Al revelar", "La foto revelada se guarda en tu galería, en el álbum Iridia. La original no se toca.") {}
+                // solo con Elysium instalado: es Elysium quien las sube a tu PC (en la Wi-Fi de casa, cifradas)
+                if (elysiumDisponible) Opcion(Iconos.compartir, "Mandar al PC", "Las fotos y los collages que guardes van solos a tu PC, con Elysium. Cada foto tiene también su botón.") {
+                    Interruptor(mandarElysiumAuto, "Mandar al PC las fotos que guardes") {
+                        mandarElysiumAuto = it
+                        ElysiumFotos.ponerAuto(context, it)
+                    }
+                }
             }
         }
 
@@ -132,7 +147,7 @@ fun PantallaAjustes(amb: Ambiente) {
             Row(Modifier.fillMaxWidth().padding(top = 28.dp).entrada(6, recien), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 Icono(Iconos.pelicula, Colores.Iris, tam = 18.dp)
                 Spacer(Modifier.width(10.dp))
-                BasicText("Iridia 0.3.0 · todo se queda en tu móvil", style = texto(13.sp, Colores.Gris))
+                BasicText("Iridia 0.4.0 · nada sale de tu móvil si no lo pides", style = texto(13.sp, Colores.Gris))
             }
         }
     }

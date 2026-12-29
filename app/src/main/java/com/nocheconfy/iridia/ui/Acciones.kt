@@ -19,6 +19,7 @@ import com.nocheconfy.iridia.logica.Plano
 import com.nocheconfy.iridia.logica.Proporcion
 import com.nocheconfy.iridia.logica.Revelado
 import com.nocheconfy.iridia.logica.Toma
+import com.nocheconfy.iridia.integracion.ElysiumFotos
 import com.nocheconfy.iridia.revelado.Revelar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,6 +164,8 @@ interface Acciones {
     suspend fun miniatura(t: Toma, r: Revelado = t.revelado, lado: Int = 480): ImageBitmap?
     /** Revela y guarda en la galería; devuelve el error en palabras, o null si ha ido bien. */
     suspend fun exportar(id: String): String?
+    /** «Mandar al PC»: la guarda en la galería si hace falta y se la pasa a Elysium; el error en palabras, o null. */
+    suspend fun mandarAlPc(id: String): String? = "Esto solo va con la cámara de verdad"
     /** Pinta el collage y lo guarda en la galería; el error en palabras, o null si ha ido bien. */
     suspend fun guardarCollage(c: Collage): String?
     fun limpiarError()
@@ -307,19 +310,46 @@ class AccionesReales(private val ctx: Context, private val ambito: CoroutineScop
 
     override suspend fun exportar(id: String): String? {
         val t = tomas.value.firstOrNull { it.id == id } ?: return "Esa foto ya no está"
-        return try {
+        val uri = try {
             estudio.exportar(t)
-            null
         } catch (e: Exception) {
-            "No se ha podido guardar en la galería"
+            return "No se ha podido guardar en la galería"
         }
+        // con «Mandar al PC» puesto, la que se guarda va también a Elysium (si no está, no pasa nada)
+        if (ElysiumFotos.auto(ctx)) runCatching { ElysiumFotos.mandar(ctx, uri, "auto", datosElysium(t)) }
+        return null
     }
 
-    override suspend fun guardarCollage(c: Collage): String? = try {
-        withContext(Dispatchers.Default) { com.nocheconfy.iridia.revelado.Collagista.guardar(ctx, c, tomas.value) }
-        null
-    } catch (e: Exception) {
-        "No se ha podido guardar el collage"
+    /** Lo que viaja de la toma con la foto: su id, el móvil y la película (si no es la natural). */
+    private fun datosElysium(t: Toma) = ElysiumFotos.Datos(
+        toma = t.id,
+        camara = t.datos.camara.orEmpty(),
+        pelicula = Pelicula.porId(t.revelado.pelicula).takeIf { it != Pelicula.NATURAL }?.nombre.orEmpty(),
+        momento = t.momento,
+    )
+
+    override suspend fun mandarAlPc(id: String): String? {
+        if (!ElysiumFotos.instalada(ctx)) return "Instala Elysium para Android para mandar fotos al PC"
+        val t = tomas.value.firstOrNull { it.id == id } ?: return "Esa foto ya no está"
+        // la que ya se guardó en la galería, si sigue ahí; si no (o nunca se guardó), se guarda ahora
+        val previa = estudio.uriExportada(id)?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+        if (previa != null && ElysiumFotos.mandar(ctx, previa, "elegidas", datosElysium(t))) return null
+        val nueva = try {
+            estudio.exportar(t)
+        } catch (_: Exception) {
+            return "No se ha podido guardar la foto para mandarla"
+        }
+        return if (ElysiumFotos.mandar(ctx, nueva, "elegidas", datosElysium(t))) null else "No se ha podido pasar la foto a Elysium"
+    }
+
+    override suspend fun guardarCollage(c: Collage): String? {
+        val uri = try {
+            withContext(Dispatchers.Default) { com.nocheconfy.iridia.revelado.Collagista.guardar(ctx, c, tomas.value) }
+        } catch (e: Exception) {
+            return "No se ha podido guardar el collage"
+        }
+        if (ElysiumFotos.auto(ctx)) runCatching { ElysiumFotos.mandar(ctx, uri, "auto", ElysiumFotos.Datos(collage = true)) }
+        return null
     }
 
     override fun limpiarError() = estudio.limpiarError()
