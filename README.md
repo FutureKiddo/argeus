@@ -1,12 +1,25 @@
-# Argeus
+<p align="center"><img src="docs/media/icono.png" width="112" alt="Argeus"></p>
 
-**La cámara que te ayuda a encuadrar.** Mira lo que tienes delante, te marca dónde hay una buena foto y te guía hasta ella, con colores de película y cámaras de antes.
+<h1 align="center">Argeus</h1>
+
+<p align="center"><b>La cámara que te ayuda a encuadrar.</b><br>Mira lo que tienes delante, te marca dónde hay una buena foto y te guía hasta ella, con colores de película y cámaras de antes. Para Android, gratis y libre.</p>
+
+<p align="center">
+  <a href="https://futurekiddo.github.io/argeus/"><b>La web</b></a> ·
+  <a href="https://github.com/FutureKiddo/argeus/releases/latest"><b>Descargar para Android</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/media/01-buscar-foto.webp" width="150" alt="Buscar foto: los mejores encuadres de la escena, cada uno con su nota">
+  <img src="docs/media/02-encuadre.webp" width="150" alt="El encuadre elegido y el consejo para llegar a él">
+  <img src="docs/media/03-camaras.webp" width="150" alt="El selector de cámaras de antes, cada una con su dibujo, su año y sus megapíxeles">
+  <img src="docs/media/04-ajustes-camara.webp" width="150" alt="Los ajustes de una cámara de vídeo de los noventa">
+  <img src="docs/media/05-pro.webp" width="150" alt="El modo Pro con el balance de blancos">
+</p>
+
+<p align="center"><sub>Las escenas de las capturas las dibuja la propia app: no son fotos de nadie.</sub></p>
 
 Antes se llamaba Iridia. Su nombre viene de Argos, el gigante de cien ojos que lo veía todo.
-
-Página: https://futurekiddo.github.io/argeus/
-
-![Argeus](docs/media/01-buscar-foto.webp)
 
 ## Qué hace
 
@@ -21,6 +34,7 @@ Página: https://futurekiddo.github.io/argeus/
 
 - **APK:** en [la última versión](https://github.com/FutureKiddo/argeus/releases/latest).
 - **Tienda de Elysium:** en Elysium para Android o en Ágora, en el PC, busca Argeus y pulsa Instalar.
+- **Si tenías Iridia:** con la Tienda de Elysium el cambio se hace solo. A mano, instala primero `Argeus-antes-0.4.1-puente.apk` encima de Iridia y luego `Argeus-0.5.0.apk`: al abrir Argeus se trae tus fotos, tus guías y tus ajustes, y después te ofrece quitar Iridia.
 
 ## Desarrollo
 
@@ -36,6 +50,6 @@ La APK release necesita `key.properties` (ignorado por Git) con la clave propia 
 
 ## Licencia
 
-Código abierto bajo la [GPL-3.0](LICENSE). Es parte de la familia Elysium: [Elysium](https://futurekiddo.github.io/elysium/), [Elysium para Android](https://futurekiddo.github.io/elysium-movil/), [Apolus](https://futurekiddo.github.io/apolus/), [Glaux](https://futurekiddo.github.io/glaux/), [Ethia](https://futurekiddo.github.io/ethia/), [Nemeus](https://futurekiddo.github.io/nemeus/) e [Argeus](https://futurekiddo.github.io/argeus/).
+Código abierto bajo la [GPL-3.0](LICENSE). Es parte de la familia Elysium: [Elysium](https://futurekiddo.github.io/elysium/), [Elysium para Android](https://futurekiddo.github.io/elysium-movil/), [Apolus](https://futurekiddo.github.io/apolus/), [Glaux](https://futurekiddo.github.io/glaux/), [Ethia](https://futurekiddo.github.io/ethia/), [Nemeus](https://futurekiddo.github.io/nemeus/), [Argeus](https://futurekiddo.github.io/argeus/) y [Graphis](https://futurekiddo.github.io/graphis/).
 
 Las imágenes de la página web (carpeta `docs/`) son de Wikimedia Commons; su autor y su licencia salen al pie de la página.
