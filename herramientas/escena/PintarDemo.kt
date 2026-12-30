@@ -1,6 +1,6 @@
 // Pinta las escenas de la demostración (las de las capturas) a 600×800 para pasarlas por la revisión.
 // Uso: PintarDemoKt <carpeta de salida>
-import com.nocheconfy.iridia.ui.demo.Escenas
+import com.nocheconfy.argeus.ui.demo.Escenas
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO

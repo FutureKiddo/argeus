@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Elysium (fotos al PC, la mudanza) y las dos caras de la mudanza: Iridia (el puente) y Argeus -->
     <queries>
         <package android:name="com.nocheconfy.elysium" />
+        <package android:name="com.nocheconfy.iridia" />
+        <package android:name="com.nocheconfy.argeus" />
     </queries>
+
+    <!-- La mudanza de Iridia a Argeus: solo una app firmada con la misma clave puede abrir el puente
+         (mudanza/PuenteMudanza.kt). Lo declaran las dos, con la misma firma. -->
+    <permission
+        android:name="com.nocheconfy.argeus.permission.MIGRAR"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.nocheconfy.argeus.permission.MIGRAR" />
+    <!-- «Quitar Iridia» (en Argeus) y «Quitar esta app» (en el puente ya mudado) -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="true" />
@@ -16,11 +28,29 @@
     <!-- largeHeap: el revelado a 3072 px usa varias capas en memoria -->
     <application
         android:allowBackup="false"
-        android:icon="@mipmap/ic_iridia"
-        android:roundIcon="@mipmap/ic_iridia"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:theme="@style/Tema">
+
+        <!-- El puente de la mudanza: solo encendido en la última Iridia, la 0.4.1-puente
+             (compilada con -Ppuente=true, ver app/build.gradle.kts). -->
+        <provider
+            android:name=".mudanza.PuenteMudanza"
+            android:authorities="${applicationId}.puente"
+            android:enabled="${puente}"
+            android:exported="true"
+            android:permission="com.nocheconfy.argeus.permission.MIGRAR" />
+
+        <!-- Reinicia la app tras la mudanza, desde otro proceso -->
+        <activity
+            android:name=".mudanza.ReinicioActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:process=":reinicio"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver android:name=".integracion.ReceptorFotosElysium" android:exported="true">
             <intent-filter><action android:name="com.nocheconfy.elysium.FOTOS_ESTADO" /></intent-filter>
@@ -35,7 +65,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- compartir una o varias fotos desde otra app: se guardan como guías y se abre la cámara con la última -->
+        </activity>
+
+        <!-- compartir una o varias fotos desde otra app: se guardan como guías y se abre la cámara con la última.
+             Va aparte para que el puente, ya mudado, lo pueda apagar (no salen dos «Usar de guía»). -->
+        <activity-alias
+            android:name=".ui.UsarDeGuia"
+            android:exported="true"
+            android:label="@string/usar_de_guia"
+            android:targetActivity=".ui.MainActivity">
             <intent-filter android:label="@string/usar_de_guia">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -46,6 +84,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-        </activity>
+        </activity-alias>
     </application>
 </manifest>

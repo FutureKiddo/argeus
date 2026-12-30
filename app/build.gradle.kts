@@ -14,16 +14,27 @@ val clave = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// La versión PUENTE: la última con el paquete de antes (com.nocheconfy.iridia), para mudarse a Argeus sin
+// perder nada. Se compila con:  gradlew assembleRelease -Ppuente=true
+// Lleva el ContentProvider de la mudanza (mudanza/PuenteMudanza.kt) y, cuando Argeus ya se ha llevado los
+// datos, solo enseña «Ya usas Argeus». Sus datos siguen con los nombres de antes (datos/Nombres.kt).
+val puente: Boolean = (project.findProperty("puente") as String?) == "true"
+
 android {
-    namespace = "com.nocheconfy.iridia"
+    namespace = "com.nocheconfy.argeus"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.nocheconfy.iridia"
+        applicationId = if (puente) "com.nocheconfy.iridia" else "com.nocheconfy.argeus"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.0"
+        // la 0.4.0 (com.nocheconfy.iridia) era la 5: el puente es la 6 y Argeus empieza en la 7
+        versionCode = if (puente) 6 else 7
+        versionName = if (puente) "0.4.1-puente" else "0.5.0"
+        manifestPlaceholders["puente"] = puente.toString()
+        buildConfigField("boolean", "PUENTE", puente.toString())
+        // el puente se llama «Argeus (antes)»: mientras estén las dos, no hay dos Argeus iguales en el cajón
+        resValue("string", "app_name", if (puente) "Argeus (antes)" else "Argeus")
         // el A57 (arm64) y BlueStacks para probar (x86_64): sin las demás el APK pesa la mitad
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
@@ -56,6 +67,8 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
+        resValues = true
     }
 
     testOptions {
@@ -93,7 +106,7 @@ val firmarReleaseConRotacion = tasks.register("firmarReleaseConRotacion") {
         val apk = apkRelease.get().asFile
         val rotatedApk = File(apk.parentFile, "app-release-rotated.apk")
 
-        check(keystore.isFile) { "No se encuentra el almacén de la clave Iridia: $keystore" }
+        check(keystore.isFile) { "No se encuentra el almacén de la clave (la de Iridia, que sigue firmando Argeus): $keystore" }
         check(lineage.isFile) { "No se encuentra la cadena de rotación: $lineage" }
         check(debugKeystore.isFile) { "No se encuentra la clave antigua de Android Debug: $debugKeystore" }
         check(apksigner.isFile) { "No se encuentra apksigner: $apksigner" }
@@ -123,9 +136,9 @@ val firmarReleaseConRotacion = tasks.register("firmarReleaseConRotacion") {
             "--ks-key-alias",
             keyAlias,
             "--ks-pass",
-            "env:IRIDIA_STORE_PASS",
+            "env:ARGEUS_STORE_PASS",
             "--key-pass",
-            "env:IRIDIA_KEY_PASS",
+            "env:ARGEUS_KEY_PASS",
             "--lineage",
             lineage.absolutePath,
             "--rotation-min-sdk-version",
@@ -149,8 +162,8 @@ val firmarReleaseConRotacion = tasks.register("firmarReleaseConRotacion") {
             runCommand(
                 javaCommand,
                 mapOf(
-                    "IRIDIA_STORE_PASS" to storePassword,
-                    "IRIDIA_KEY_PASS" to keyPassword,
+                    "ARGEUS_STORE_PASS" to storePassword,
+                    "ARGEUS_KEY_PASS" to keyPassword,
                 ),
             ) == 0,
         ) { "apksigner no pudo firmar el APK con la rotación." }

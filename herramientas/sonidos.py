@@ -1,4 +1,4 @@
-"""Los sonidos de Iridia, hechos desde cero (nada de bancos de sonidos): «cristal y prisma».
+"""Los sonidos de Argeus, hechos desde cero (nada de bancos de sonidos): «cristal y prisma».
 
 Uso: python -I herramientas/sonidos.py            -> escribe app/src/main/res/raw/i_*.wav
      python -I herramientas/sonidos.py --muestra  -> además, herramientas/muestra_sonidos.wav con todos seguidos

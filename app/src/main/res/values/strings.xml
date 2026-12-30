@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Iridia</string>
-    <string name="usar_de_guia">Usar de guía en Iridia</string>
+    <!-- app_name va en app/build.gradle.kts: «Argeus», o «Argeus (antes)» en el puente -->
+    <string name="usar_de_guia">Usar de guía en Argeus</string>
 </resources>

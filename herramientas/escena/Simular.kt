@@ -1,9 +1,9 @@
 // Simula a alguien usando «Buscar foto» con fotos libres: la «cámara» ve una parte de la foto (3:4), busca, elige el
-// primer encuadre y se mueve / hace zoom según lo que le dice Iridia, con un poco de pulso, hasta que encaja.
+// primer encuadre y se mueve / hace zoom según lo que le dice Argeus, con un poco de pulso, hasta que encaja.
 // Mide si llega, en cuántos fotogramas y si acaba viendo lo que se le propuso (solape con el encuadre de verdad).
 // Uso: SimularKt <carpeta de fotos> <informe.txt>
 
-import com.nocheconfy.iridia.logica.*
+import com.nocheconfy.argeus.logica.*
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.math.max

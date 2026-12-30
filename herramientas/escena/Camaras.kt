@@ -1,7 +1,7 @@
 // Pasa unas fotos libres por cada cámara (look + efectos + marco, como la exportación) y hace una hoja para mirarlas.
 // Uso: CamarasKt <carpeta de fotos> <hoja.png> <id1,id2,...> <foto1,foto2,...>
 
-import com.nocheconfy.iridia.logica.*
+import com.nocheconfy.argeus.logica.*
 import java.awt.BasicStroke
 import java.awt.Font
 import java.awt.RenderingHints

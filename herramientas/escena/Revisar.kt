@@ -1,8 +1,8 @@
-// Herramienta de revisión del encuadre inteligente (no va en la app): pasa el «ojo» de Iridia por una carpeta de
+// Herramienta de revisión del encuadre inteligente (no va en la app): pasa el «ojo» de Argeus por una carpeta de
 // fotos y pinta lo que ve. Uso: java -cp ... RevisarKt <carpeta de fotos> <carpeta de salida> [anotaciones.txt]
 // Las anotaciones (opcionales) simulan lo que verían los detectores del móvil (caras y personas), una por línea:
 //   p64.jpg cara 0.42 0.18 0.2 0.16 0.3      (archivo tipo x y ancho alto [mirada])
-import com.nocheconfy.iridia.logica.*
+import com.nocheconfy.argeus.logica.*
 import java.awt.BasicStroke
 import java.awt.Color as AwtColor
 import java.awt.Font

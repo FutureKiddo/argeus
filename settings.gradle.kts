@@ -1,4 +1,4 @@
-// Iridia: la cámara que te ayuda a hacer la foto (guía de pose, encuadre automático, carretes de película).
+// Argeus: la cámara que te ayuda a hacer la foto (guía de pose, encuadre automático, carretes de película).
 pluginManagement {
     repositories {
         google()
@@ -21,5 +21,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Iridia"
+rootProject.name = "Argeus"
 include(":app")
