@@ -78,6 +78,8 @@ import kotlinx.coroutines.withContext
  */
 class MainActivity : ComponentActivity(), SensorEventListener {
     private var reales: AccionesReales? = null
+    /** Las acciones en uso (las de verdad o las de la demo): a ellas va el sensor del nivel. */
+    private var acciones: Acciones? = null
     private var sensores: SensorManager? = null
     /** Fotos compartidas que llegan antes de que la cámara esté lista: se usan en cuanto lo está. */
     private var compartidas: List<Uri> = emptyList()
@@ -105,9 +107,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                 if (demo) AccionesDemo(ambito, prueba = prueba, buscarCaras = if (prueba != null) { img -> carasDe(img) } else null)
                 else AccionesReales(applicationContext, ambito).also { reales = it; it.estudio.camara.espejo = prefsGuardadas.espejo }
             }
+            LaunchedEffect(acc) { acciones = acc; acc.ponerCalibracionNivel(prefsGuardadas.calibracionNivel) }
             // «Ordenar fotos»: la galería de verdad también con la cámara de prueba (para probarlo en el emulador)
             val galeria: Galeria = remember { if (demo && prueba == null) com.nocheconfy.argeus.ui.demo.GaleriaDemo() else com.nocheconfy.argeus.galeria.GaleriaReal(applicationContext) }
-            DisposableEffect(Unit) { onDispose { reales?.cerrar(); reales = null; (galeria as? com.nocheconfy.argeus.galeria.GaleriaReal)?.cerrar() } }
+            DisposableEffect(Unit) { onDispose { reales?.cerrar(); reales = null; acciones = null; (galeria as? com.nocheconfy.argeus.galeria.GaleriaReal)?.cerrar() } }
             LaunchedEffect(Unit) {
                 if (compartidas.isNotEmpty()) { reales?.guiaDesde(compartidas); compartidas = emptyList() }
             }
@@ -123,7 +126,7 @@ class MainActivity : ComponentActivity(), SensorEventListener {
                     AppArgeus(
                         acc, nav,
                         prefsIniciales = prefsGuardadas,
-                        alCambiarPrefs = { p -> guardarPrefs(this, p); reales?.estudio?.camara?.espejo = p.espejo },
+                        alCambiarPrefs = { p -> guardarPrefs(this, p); reales?.estudio?.camara?.espejo = p.espejo; acc.ponerCalibracionNivel(p.calibracionNivel) },
                         elegirFotoGuia = { selector.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         galeria = galeria,
                     )
@@ -211,9 +214,23 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         else -> emptyList()
     }
 
+    /** Sin sensor de gravedad, el acelerómetro con un paso bajo. */
+    private val filtro = com.nocheconfy.argeus.logica.FiltroGravedad()
+    /** La rotación de la pantalla (Surface.ROTATION_*): 0 en un móvil; girada en una tableta que de fábrica va en horizontal. */
+    private var rotacionPantalla = android.view.Surface.ROTATION_0
+
     override fun onResume() {
         super.onResume()
-        sensores?.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { sensores?.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+        // el nivel empieza de cero: nada del ángulo de la última vez
+        acciones?.reiniciarNivel()
+        filtro.reiniciar()
+        rotacionPantalla = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 30) display?.rotation
+            else @Suppress("DEPRECATION") windowManager.defaultDisplay.rotation
+        }.getOrNull() ?: android.view.Surface.ROTATION_0
+        val s = sensores?.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sensores?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        // unas 50 muestras por segundo: el nivel sale a la pantalla unas 30 veces por segundo
+        s?.let { sensores?.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
 
     override fun onPause() {
@@ -222,7 +239,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
     }
 
     override fun onSensorChanged(e: SensorEvent) {
-        reales?.estudio?.horizonte?.actualizar(e.values[0], e.values[1], e.values[2])
+        val v = if (e.sensor.type == Sensor.TYPE_GRAVITY) e.values else filtro.filtrar(e.values[0], e.values[1], e.values[2])
+        // los ejes del sensor van con el aparato; el nivel los quiere con la pantalla (en un móvil, lo mismo)
+        val (x, y) = com.nocheconfy.argeus.logica.Horizonte.aPantalla(v[0], v[1], rotacionPantalla)
+        acciones?.sensor(x, y, v[2], e.timestamp / 1_000_000L)
     }
 
     override fun onAccuracyChanged(s: Sensor?, precision: Int) = Unit
@@ -308,6 +328,7 @@ private fun leerPrefs(ctx: Context): Preferencias {
             picos = p.getBoolean("picos", false),
             falso = p.getBoolean("falso", false),
         ),
+        calibracionNivel = p.getFloat("calibracionNivel", 0f),
     )
 }
 
@@ -322,6 +343,7 @@ private fun guardarPrefs(ctx: Context, v: Preferencias) {
         .putFloat("umbralCebras", v.ayudas.umbralCebras)
         .putBoolean("picos", v.ayudas.picos)
         .putBoolean("falso", v.ayudas.falso)
+        .putFloat("calibracionNivel", v.calibracionNivel)
         .apply()
 }
 
@@ -340,7 +362,8 @@ private fun ImagenReal(acc: AccionesReales, nav: Navegacion, modifier: Modifier,
     val vista = remember {
         PreviewView(ctx).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+            // el 3:4 entero, sin cortar los lados (el hueco ya es 3:4): la zona clara del visor es la de la foto
+            scaleType = PreviewView.ScaleType.FIT_CENTER
             // la TextureView se crea cuando llega la primera imagen: se le pone la pintura al nacer
             setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
                 override fun onChildViewAdded(padre: View?, hijo: View?) { (hijo as? TextureView)?.setLayerPaint(pintura) }

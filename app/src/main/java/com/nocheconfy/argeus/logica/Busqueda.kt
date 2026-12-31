@@ -39,6 +39,9 @@ data class Busqueda(
 
     val objetivo: Hallazgo? get() = elegido?.let { hallazgos.getOrNull(it) }
     val encaja get() = fase == Fase.SIGUE && estado?.encaja == true
+
+    /** Los mismos encuadres pasados a otras coordenadas (del mundo derecho a las del visor, por ejemplo). */
+    fun conRecortes(f: (Recorte) -> Recorte) = copy(hallazgos = hallazgos.map { it.copy(recorte = f(it.recorte)) })
 }
 
 /**
@@ -48,12 +51,16 @@ data class Busqueda(
  * cuando encaja. Todo con la imagen pequeña del análisis ([Vista]), en unos milisegundos por fotograma.
  */
 class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Float = 3f) {
+    /** Con el móvil en horizontal (la imagen que llega ya va tumbada, derecha): la proporción va girada. */
+    var girada = false
+
+    private fun lleno() = if (girada) Encaje.maximoGirado(proporcion, anchoImagen, altoImagen) else proporcion.maximo(anchoImagen, altoImagen)
 
     var actual: Busqueda? = null
         private set
 
     private var quietoDesde = 0L
-    private var antes: FloatArray? = null
+    private val seguimiento = Seguimiento()
     private var zoomAntes = 1f
     private var objetivos: List<Objetivo> = emptyList()
     private var ultimaNota = 0L
@@ -63,7 +70,7 @@ class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Flo
     /** Empieza a mirar (lo que hubiera antes se olvida). */
     fun empezar(momento: Long, zoom: Float = zoomAntes) {
         quietoDesde = momento
-        antes = null
+        seguimiento.olvidar()
         zoomAntes = zoom
         objetivos = emptyList()
         actual = Busqueda(Busqueda.Fase.MIRANDO)
@@ -72,7 +79,7 @@ class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Flo
     fun cerrar() {
         actual = null
         objetivos = emptyList()
-        antes = null
+        seguimiento.olvidar()
     }
 
     /** Elige uno de los encuadres (o ninguno, para volver a verlos todos). */
@@ -100,15 +107,10 @@ class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Flo
         val a = actual ?: return null
         this.anchoImagen = anchoImagen; this.altoImagen = altoImagen
         // cuánto se ha movido la imagen desde el fotograma anterior (con un cambio de zoom no se mide: no es un desplazamiento)
-        var dx = 0f
-        var dy = 0f
-        val previo = antes
+        // (sin ir perdiendo: lo lento se suma y el temblor de la mano no hace derivar el encuadre elegido)
         val zoomCambia = abs(zoom - zoomAntes) > 0.01f
-        if (previo != null && previo.size == v.y.size && !zoomCambia) {
-            val m = Movimiento.estimar(previo, v.y, v.ancho, v.alto)
-            dx = m.first; dy = m.second
-        }
-        antes = v.y.copyOf()
+        if (zoomCambia) seguimiento.olvidar()
+        val (dx, dy) = seguimiento.paso(v.y, v.ancho, v.alto)
         val zoomPrevio = zoomAntes
         zoomAntes = zoom
         val hayZoom = zoom < zoomMaximo - 0.05f
@@ -125,14 +127,14 @@ class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Flo
                 val l = Ojo.leer(v, sujetos)
                 // sin zoom de cámara, se recorta la foto (hasta ×1,6 aguanta bien la calidad)
                 val margen = (zoomMaximo / zoom).coerceIn(1.6f, 3f)
-                val c = Compositor.candidatos(l, proporcion, anchoImagen, altoImagen, zoomMaximo = margen)
+                val c = Compositor.candidatos(l, proporcion, anchoImagen, altoImagen, zoomMaximo = margen, girada = girada)
                 objetivos = c.map { Objetivo(it.recorte, it) }
                 ultimaNota = momento
                 actual = Busqueda(
                     Busqueda.Fase.ELIGE,
                     hallazgos = c.map { Hallazgo(it.recorte, it.nota, it.regla, it.zoom) },
                     tipo = l.tipo,
-                    notaAhora = Compositor.notaActual(l, proporcion, anchoImagen, altoImagen),
+                    notaAhora = Compositor.notaActual(l, proporcion, anchoImagen, altoImagen, girada),
                     progreso = 1f,
                 )
                 return actual
@@ -142,10 +144,10 @@ class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Flo
                 // la nota de lo que ves, un par de veces por segundo (no hace falta más)
                 val nota = if (momento - ultimaNota > 600) {
                     ultimaNota = momento
-                    Compositor.notaActual(Ojo.leer(v, sujetos), proporcion, anchoImagen, altoImagen)
+                    Compositor.notaActual(Ojo.leer(v, sujetos), proporcion, anchoImagen, altoImagen, girada)
                 } else a.notaAhora
                 val sel = a.elegido?.let { objetivos.getOrNull(it) }
-                val lleno = proporcion.maximo(anchoImagen, altoImagen)
+                val lleno = lleno()
                 val estado = sel?.estado(lleno, hayZoom, zoom)?.let { if (espejo) it.copy(consejo = espejar(it.consejo)) else it }
                 val perdido = if (sel != null) sel.perdido else objetivos.all { it.perdido }
                 actual = a.copy(
@@ -182,7 +184,7 @@ class Buscador(var proporcion: Proporcion = Proporcion.P3_4, var zoomMaximo: Flo
      */
     fun zoomPara(i: Int, zoom: Float): Float {
         val r = actual?.hallazgos?.getOrNull(i)?.recorte ?: return zoom
-        val lleno = proporcion.maximo(anchoImagen, altoImagen)
+        val lleno = lleno()
         val falta = max(lleno.ancho / r.ancho.coerceAtLeast(0.05f), 1f)
         // cuánto puede crecer sin salirse (con un 2 % de margen) por cada lado
         var cabe = falta

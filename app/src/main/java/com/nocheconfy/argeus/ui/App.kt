@@ -85,6 +85,8 @@ sealed interface Ruta {
     data object Papelera : Ruta { override val nivel = 2 }
     /** «Ordenar fotos»: las de la galería del móvil, una a una como cartas. */
     data object Ordenar : Ruta { override val nivel = 2 }
+    /** Tus cámaras de antes en baldas: ordenarlas, ponerles nombre y esconder las que no uses. */
+    data object Vitrina : Ruta { override val nivel = 1 }
     data class Foto(val id: String) : Ruta { override val nivel = 2 }
     data class Revelado(val id: String) : Ruta { override val nivel = 3 }
     data class Collage(val ids: List<String>) : Ruta { override val nivel = 2 }
@@ -128,6 +130,8 @@ data class Preferencias(
     val rejilla: com.nocheconfy.argeus.logica.Rejilla = com.nocheconfy.argeus.logica.Rejilla.TERCIOS,
     /** Las ayudas de Pro: cebras, enfoque resaltado y color falso (solo se ven con los mandos abiertos). */
     val ayudas: com.nocheconfy.argeus.logica.Ayudas = com.nocheconfy.argeus.logica.Ayudas(),
+    /** La corrección del nivel de este móvil (grados), de «Calibrar el nivel»; 0 = sin calibrar. */
+    val calibracionNivel: Float = 0f,
 )
 
 /** Para que una foto «crezca» de su miniatura a la pantalla entera (transición de forma compartida). */
@@ -274,6 +278,7 @@ fun AppArgeus(
                                 Ruta.Repaso -> PantallaRepaso(amb)
                                 Ruta.Papelera -> PantallaPapelera(amb)
                                 Ruta.Ordenar -> PantallaOrdenar(amb)
+                                Ruta.Vitrina -> com.nocheconfy.argeus.ui.aparatos.PantallaVitrina(amb)
                                 is Ruta.Foto -> PantallaFoto(amb, ruta.id)
                                 is Ruta.Revelado -> PantallaRevelado(amb, ruta.id)
                                 is Ruta.Collage -> PantallaCollage(amb, ruta.ids)

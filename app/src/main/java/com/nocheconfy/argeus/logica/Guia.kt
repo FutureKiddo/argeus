@@ -89,6 +89,16 @@ data class Fotograma(
 }
 
 /**
+ * El fotograma con el mundo derecho: las personas y las cosas giradas [grados] (lo que da [Encaje.giroMundo]), para
+ * comparar con una guía hecha de pie aunque sujetes el móvil en horizontal. Los bordes se quedan como están (son un
+ * mapa en vertical, como el visor).
+ */
+fun Fotograma.girado(grados: Int): Fotograma = if (((grados % 360) + 360) % 360 == 0) this else copy(
+    cuerpos = cuerpos.map { it.girado(grados) },
+    sujetos = sujetos.map { it.copy(caja = Encaje.girar(it.caja, grados)) },
+)
+
+/**
  * Sigue cómo de bien coincides con la guía fotograma a fotograma: lejos → cerca → alineado (con margen para no
  * parpadear), la luz del obturador (0..1, se enciende poco a poco), el consejo de qué mover y cuándo disparar solo.
  */

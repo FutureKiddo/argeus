@@ -19,6 +19,23 @@ import kotlin.math.sqrt
 class Vista(val ancho: Int, val alto: Int, val y: FloatArray, val u: FloatArray, val v: FloatArray) {
     init { require(y.size == ancho * alto && u.size == y.size && v.size == y.size) }
 
+    /** La misma imagen girada [grados] (0, 90, 180, 270) en el sentido de las agujas, como [Encaje.girar]. */
+    fun girada(grados: Int): Vista {
+        val g = ((grados % 360) + 360) % 360
+        if (g == 0) return this
+        val w = ancho; val h = alto
+        val (nw, nh) = if (g == 180) w to h else h to w
+        fun girar(c: FloatArray) = FloatArray(c.size) { i ->
+            val x = i % nw; val y = i / nw
+            when (g) {
+                90 -> c[(h - 1 - x) * w + y]
+                180 -> c[(h - 1 - y) * w + (w - 1 - x)]
+                else -> c[x * w + (w - 1 - y)]
+            }
+        }
+        return Vista(nw, nh, girar(this.y), girar(u), girar(v))
+    }
+
     companion object {
         /** De píxeles ARGB (una foto, la escena de la demo) a luz y color. */
         fun deArgb(px: IntArray, w: Int, h: Int): Vista {
@@ -584,10 +601,14 @@ data class Candidato(val recorte: Recorte, val zoom: Float, val nota: Int, val r
  */
 object Compositor {
 
+    /** El recorte más grande con la proporción; [girada] = con el móvil en horizontal (el 9:16 es un 16:9). */
+    private fun maximo(proporcion: Proporcion, ancho: Int, alto: Int, girada: Boolean) =
+        if (girada) Encaje.maximoGirado(proporcion, ancho, alto) else proporcion.maximo(ancho, alto)
+
     /** La nota (0..100) de lo que ves ahora mismo, tal cual. */
-    fun notaActual(l: LecturaEscena, proporcion: Proporcion, anchoImagen: Int, altoImagen: Int): Int {
+    fun notaActual(l: LecturaEscena, proporcion: Proporcion, anchoImagen: Int, altoImagen: Int, girada: Boolean = false): Int {
         val m = Mapas(l)
-        val base = proporcion.maximo(anchoImagen, altoImagen)
+        val base = maximo(proporcion, anchoImagen, altoImagen, girada)
         return nota(puntuar(base, l, m, 1f).first)
     }
 
@@ -598,9 +619,10 @@ object Compositor {
         altoImagen: Int,
         zoomMaximo: Float = 3f,
         cuantos: Int = 3,
+        girada: Boolean = false,
     ): List<Candidato> {
         val m = Mapas(l)
-        val base = proporcion.maximo(anchoImagen, altoImagen)
+        val base = maximo(proporcion, anchoImagen, altoImagen, girada)
         val todos = mutableListOf<Triple<Recorte, Float, Pair<Float, Regla>>>()
         val minimo = max(1f / zoomMaximo, 0.34f)
         var s = 1f
@@ -624,7 +646,7 @@ object Compositor {
             if (!parecido && (elegidos.isEmpty() || c.third.first > elegidos[0].third.first - 2.2f)) elegidos += c
         }
         return elegidos.map { (r, esc, p) ->
-            val plano = if (p.second == Regla.RETRATO) Encuadrador.proponer(l.sujetos, proporcion, anchoImagen, altoImagen).plano else null
+            val plano = if (p.second == Regla.RETRATO) Encuadrador.proponer(l.sujetos, proporcion, anchoImagen, altoImagen, girada = girada).plano else null
             Candidato(r, 1f / esc, nota(p.first), p.second, plano)
         }
     }
@@ -788,19 +810,41 @@ class Integral(capa: FloatArray, val w: Int, val h: Int) {
 object Movimiento {
     /** Desplazamiento del contenido (dx, dy en 0..1 de la imagen): lo que estaba en p ahora está en p + d. */
     fun estimar(antes: FloatArray, ahora: FloatArray, w: Int, h: Int): Pair<Float, Float> {
-        val a = normalizar(antes); val b = normalizar(ahora)
+        val (fx, fy) = enPixeles(normalizar(antes), normalizar(ahora), w, h)
+        return fx.toFloat() / w to fy.toFloat() / h
+    }
+
+    /** Lo mismo con las dos ya normalizadas, en píxeles enteros. */
+    internal fun enPixeles(a: FloatArray, b: FloatArray, w: Int, h: Int): Pair<Int, Int> {
         // en grueso: la mitad de tamaño, hasta ±18 % del lado
         val (a2, w2, h2) = mitad(a, w, h)
         val (b2, _, _) = mitad(b, w, h)
         val busca = max(2, (min(w2, h2) * 0.18f).toInt())
         val (gx, gy) = mejor(a2, b2, w2, h2, 0, 0, busca)
         // en fino: tamaño entero, ±2 px alrededor
-        val (fx, fy) = mejor(a, b, w, h, gx * 2, gy * 2, 2)
-        return fx.toFloat() / w to fy.toFloat() / h
+        return mejor(a, b, w, h, gx * 2, gy * 2, 2)
     }
 
     private fun mejor(a: FloatArray, b: FloatArray, w: Int, h: Int, cx: Int, cy: Int, r: Int): Pair<Int, Int> {
+        val t = tabla(a, b, w, h, cx, cy, r)
+        val lado = 2 * r + 1
         var mejor = Float.MAX_VALUE; var bx = cx; var by = cy
+        for (j in 0 until lado) for (i in 0 until lado) {
+            val dx = cx - r + i; val dy = cy - r + j
+            // un poco a favor de no moverse (para que no tiemble con imágenes lisas)
+            val coste = t[j * lado + i] + 0.002f * (abs(dx) + abs(dy))
+            if (coste < mejor) { mejor = coste; bx = dx; by = dy }
+        }
+        return bx to by
+    }
+
+    /**
+     * La diferencia media (en desviaciones) de cada desplazamiento de [cx] − [r] .. [cx] + [r] (y lo mismo en vertical),
+     * fila a fila: la casilla (i, j) es el desplazamiento (cx − r + i, cy − r + j). Compara solo el centro, con margen.
+     */
+    internal fun tabla(a: FloatArray, b: FloatArray, w: Int, h: Int, cx: Int, cy: Int, r: Int): FloatArray {
+        val lado = 2 * r + 1
+        val t = FloatArray(lado * lado) { Float.MAX_VALUE }
         val mx = (w * 0.2f).toInt() + abs(cx) + r; val my = (h * 0.2f).toInt() + abs(cy) + r
         for (dy in cy - r..cy + r) for (dx in cx - r..cx + r) {
             var s = 0f; var n = 0
@@ -814,15 +858,12 @@ object Movimiento {
                 }
                 y += 1
             }
-            if (n == 0) continue
-            // un poco a favor de no moverse (para que no tiemble con imágenes lisas)
-            val coste = s / n + 0.002f * (abs(dx) + abs(dy))
-            if (coste < mejor) { mejor = coste; bx = dx; by = dy }
+            if (n > 0) t[(dy - cy + r) * lado + (dx - cx + r)] = s / n
         }
-        return bx to by
+        return t
     }
 
-    private fun normalizar(c: FloatArray): FloatArray {
+    internal fun normalizar(c: FloatArray): FloatArray {
         val m = c.average().toFloat()
         val d = sqrt(c.fold(0.0) { s, x -> s + (x - m) * (x - m) }.toFloat() / c.size).coerceAtLeast(1e-3f)
         return FloatArray(c.size) { (c[it] - m) / d }
@@ -834,6 +875,101 @@ object Movimiento {
             val x = (i % nw) * 2; val y = (i / nw) * 2
             (c[y * w + x] + c[y * w + x + 1] + c[(y + 1) * w + x] + c[(y + 1) * w + x + 1]) / 4f
         }, nw, nh)
+    }
+}
+
+/**
+ * Cuánto se mueve la imagen, fotograma a fotograma, sin ir perdiendo: lo de [Movimiento.estimar] (búsqueda amplia,
+ * en píxeles enteros) dice más o menos dónde mirar, y contra un fotograma clave se afina por debajo del píxel. Así los
+ * movimientos lentos (menos de medio píxel por fotograma, que antes se redondeaban a cero cada vez) se van sumando y el
+ * encuadre elegido no se queda atrás ni deriva con el temblor de la mano. Si la clave y lo de fotograma a fotograma no
+ * cuadran (la escena ha cambiado, un salto), manda lo de siempre y la clave se renueva.
+ */
+class Seguimiento {
+    private var antes: FloatArray? = null
+    private var clave: FloatArray? = null
+    private var ancho = 0
+    private var alto = 0
+    /** Lo que se ha movido la imagen (en píxeles) desde la clave hasta el último fotograma. */
+    private var desdeX = 0f
+    private var desdeY = 0f
+
+    /** Cuántas veces se ha renovado la clave por moverse mucho, y cuántas por no cuadrar (para las pruebas). */
+    var renovaciones = 0
+        private set
+    var descuadres = 0
+        private set
+
+    /** Empieza de cero (al empezar a buscar o con un cambio de zoom, que no es un desplazamiento). */
+    fun olvidar() {
+        antes = null
+        clave = null
+        desdeX = 0f
+        desdeY = 0f
+    }
+
+    /** Un fotograma (su luz, [w] × [h]): cuánto se ha movido el contenido desde el anterior (dx, dy en 0..1). */
+    fun paso(luz: FloatArray, w: Int, h: Int): Pair<Float, Float> {
+        val b = Movimiento.normalizar(luz)
+        val a = antes
+        val k = clave
+        if (a == null || k == null || w != ancho || h != alto || a.size != b.size) {
+            antes = b; clave = b; ancho = w; alto = h; desdeX = 0f; desdeY = 0f
+            return 0f to 0f
+        }
+        val (fx, fy) = Movimiento.enPixeles(a, b, w, h)
+        val esperadoX = desdeX + fx
+        val esperadoY = desdeY + fy
+        val cx = kotlin.math.round(esperadoX).toInt()
+        val cy = kotlin.math.round(esperadoY).toInt()
+        var dx = fx.toFloat()
+        var dy = fy.toFloat()
+        var bien = abs(cx) <= (w * 0.18f).toInt() && abs(cy) <= (h * 0.18f).toInt()
+        if (bien) {
+            val r = 2
+            val lado = 2 * r + 1
+            val t = Movimiento.tabla(k, b, w, h, cx, cy, r)
+            var m = 0
+            for (i in t.indices) if (t[i] < t[m]) m = i
+            val i = m % lado
+            val j = m / lado
+            val sx = cx - r + i + afinar(t, lado, i, j, 1)
+            val sy = cy - r + j + afinar(t, lado, i, j, lado)
+            bien = i in 1 until lado - 1 && j in 1 until lado - 1 && t[m] < COSTE_MALO &&
+                abs(sx - esperadoX) <= DESACUERDO && abs(sy - esperadoY) <= DESACUERDO
+            if (bien) {
+                dx = sx - desdeX; dy = sy - desdeY
+                desdeX = sx; desdeY = sy
+                if (abs(sx) > RENOVAR * w || abs(sy) > RENOVAR * h) {
+                    clave = b; desdeX = 0f; desdeY = 0f; renovaciones++
+                }
+            }
+        }
+        if (!bien) {
+            clave = b; desdeX = 0f; desdeY = 0f; descuadres++
+        }
+        antes = b
+        return dx / w to dy / h
+    }
+
+    /** Afina un mínimo entero con sus dos vecinas en un eje ([paso] 1 = horizontal, el lado = vertical): en V, la forma del coste. */
+    private fun afinar(t: FloatArray, lado: Int, i: Int, j: Int, paso: Int): Float {
+        val p = j * lado + i
+        val enBorde = if (paso == 1) i == 0 || i == lado - 1 else j == 0 || j == lado - 1
+        if (enBorde) return 0f
+        val menos = t[p - paso]; val cero = t[p]; val mas = t[p + paso]
+        val den = 2f * (if (menos >= mas) menos - cero else mas - cero)
+        if (den <= 1e-9f) return 0f
+        return ((menos - mas) / den).coerceIn(-0.5f, 0.5f)
+    }
+
+    private companion object {
+        /** La clave se renueva pasado este desplazamiento (fracción del lado): queda poco en común. */
+        const val RENOVAR = 0.12f
+        /** Con esta diferencia media (en desviaciones) ya no se parece. */
+        const val COSTE_MALO = 0.6f
+        /** Píxeles de diferencia entre la clave y lo de fotograma a fotograma para no fiarse de la clave. */
+        const val DESACUERDO = 1.5f
     }
 }
 

@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.Signature
+import android.content.pm.SigningInfo
 import androidx.test.core.app.ApplicationProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,19 +23,45 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowSigningInfo
 
-/** Pone un Elysium de mentira en el móvil de la prueba (con su pantalla de inicio, para poder abrirlo). */
-fun instalarElysium() {
+/** Certificados de mentira. En las pruebas, el «bueno» hace de clave de publicación de Elysium Móvil. */
+val CERT_BUENO = "certificado de publicación de Elysium (de mentira)".toByteArray()
+val CERT_DEPURACION = "certificado de depuración (de mentira)".toByteArray()
+val CERT_FUTURO = "la clave a la que rote Elysium algún día (de mentira)".toByteArray()
+
+/**
+ * Pone un Elysium de mentira en el móvil de la prueba: firmado con [firmas] (y su [historia] de rotación, si la hay),
+ * con su pantalla de inicio para poder abrirlo y, si [conEnlazar], la acción ENLAZAR de la 3.4.0.
+ */
+fun instalarElysium(firmas: List<ByteArray> = listOf(CERT_BUENO), historia: List<ByteArray>? = null, conEnlazar: Boolean = false) {
+    ElysiumFotos.firmaEsperada = ElysiumFotos.huella(CERT_BUENO)
     val app = ApplicationProvider.getApplicationContext<Application>()
     val pm = shadowOf(app.packageManager)
+    val firma = Shadow.newInstanceOf(SigningInfo::class.java)
+    Shadow.extract<ShadowSigningInfo>(firma).apply {
+        setSignatures(firmas.map { Signature(it) }.toTypedArray())
+        if (historia != null) setPastSigningCertificates(historia.map { Signature(it) }.toTypedArray())
+    }
     pm.installPackage(PackageInfo().apply {
         packageName = ElysiumFotos.PAQUETE
         applicationInfo = ApplicationInfo().apply { packageName = ElysiumFotos.PAQUETE }
+        signingInfo = firma
     })
     val inicio = ComponentName(ElysiumFotos.PAQUETE, "${ElysiumFotos.PAQUETE}.Principal")
     pm.addActivityIfNotPresent(inicio)
     pm.addIntentFilterForActivity(inicio, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+    if (conEnlazar) {
+        val enlazar = ComponentName(ElysiumFotos.PAQUETE, "${ElysiumFotos.PAQUETE}.Enlazar")
+        pm.addActivityIfNotPresent(enlazar)
+        pm.addIntentFilterForActivity(enlazar, IntentFilter(ElysiumFotos.ENLAZAR).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+    }
 }
+
+/** Lo que dice Elysium de su PC en FOTOS_ESTADO, sin ninguna foto. */
+fun elysiumDiceEnlazado(ctx: Context, enlazado: Boolean) =
+    ReceptorFotosElysium().onReceive(ctx, respuestaDeElysium(ctx, JSONArray(), pc = JSONObject().put("enlazado", enlazado).put("nombre", "PC de casa").toString()))
 
 /** Lo que mandaría Elysium por FOTOS_ESTADO (con el «quien» creado por [creador]). */
 fun respuestaDeElysium(ctx: Context, estados: JSONArray, creador: String? = ElysiumFotos.PAQUETE, pc: String? = null): Intent {
@@ -144,6 +172,76 @@ class ElysiumFotosAndroidTest {
         assertEquals(ElysiumFotos.PAQUETE, i.component?.packageName)
         assertEquals("enlazar", i.getStringExtra("elysium.pantalla"))
         assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+    }
+
+    // ------------------------------------------------------------------ solo el Elysium de verdad
+
+    @Test fun laFirmaEsLaDePublicacionDeElysium() {
+        assertEquals("261d66a0f91c42ab4a65899618c1923639783600f53f5fe67ce504714a84a8e8", ElysiumFotos.FIRMA)
+        // SHA-256 de nada: la huella se calcula bien (en minúsculas, 64 cifras)
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", ElysiumFotos.huella(ByteArray(0)))
+    }
+
+    @Test fun conOtraFirmaNoCuenta() {
+        // una app que se llama igual, o el Elysium de depuración: como si no estuviera
+        instalarElysium(firmas = listOf(CERT_DEPURACION), conEnlazar = true)
+        assertFalse(ElysiumFotos.instalada(ctx))
+        assertFalse(ElysiumFotos.ofrecerUnaVez(ctx))
+        assertFalse(ElysiumFotos.abrir(ctx, "enlazar"))
+        assertNull(shadowOf(ctx).nextStartedActivity)
+    }
+
+    @Test fun sinFirmaNoCuenta() {
+        instalarElysium(firmas = emptyList())
+        assertFalse(ElysiumFotos.instalada(ctx))
+    }
+
+    @Test fun conLaRotacionCuentaLaClaveNueva() {
+        // como Elysium Móvil 3.3.0: firmado con la clave nueva, con la de depuración detrás en su rotación
+        instalarElysium(firmas = listOf(CERT_BUENO), historia = listOf(CERT_DEPURACION, CERT_BUENO))
+        assertTrue(ElysiumFotos.instalada(ctx))
+    }
+
+    @Test fun siElysiumVuelveARotarSigueValiendo() {
+        instalarElysium(firmas = listOf(CERT_FUTURO), historia = listOf(CERT_BUENO, CERT_FUTURO))
+        assertTrue(ElysiumFotos.instalada(ctx))
+    }
+
+    @Test fun conVariasFirmasTieneQueEstarLaSuya() {
+        instalarElysium(firmas = listOf(CERT_DEPURACION, CERT_FUTURO))
+        assertFalse(ElysiumFotos.instalada(ctx))
+        instalarElysium(firmas = listOf(CERT_DEPURACION, CERT_BUENO))
+        assertTrue(ElysiumFotos.instalada(ctx))
+    }
+
+    @Test fun enlazarAbreLaPantallaDeLa340() {
+        instalarElysium(conEnlazar = true)
+        assertTrue(ElysiumFotos.abrir(ctx, "enlazar"))
+        val i = shadowOf(ctx).nextStartedActivity
+        assertEquals(ElysiumFotos.ENLAZAR, i.action)
+        assertEquals(ElysiumFotos.PAQUETE, i.`package`)
+        assertTrue(i.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertNull("no lleva datos", i.extras?.getString("elysium.pantalla"))
+    }
+
+    @Test fun lasFotosSiguenPorLaPantallaDeInicio() {
+        // «fotos» no tiene acción propia: va por el launch intent con el extra, también en la 3.4.0
+        instalarElysium(conEnlazar = true)
+        assertTrue(ElysiumFotos.abrir(ctx, "fotos"))
+        val i = shadowOf(ctx).nextStartedActivity
+        assertEquals("fotos", i.getStringExtra("elysium.pantalla"))
+    }
+
+    @Test fun siTieneElPcEnlazadoLoDiceElysium() {
+        instalarElysium()
+        assertNull("aún no ha dicho nada", ElysiumFotos.enlazado(ctx))
+        elysiumDiceEnlazado(ctx, false)
+        assertEquals(false, ElysiumFotos.enlazado(ctx))
+        elysiumDiceEnlazado(ctx, true)
+        assertEquals(true, ElysiumFotos.enlazado(ctx))
+        // otro que se hace pasar por Elysium no lo cambia
+        ReceptorFotosElysium().onReceive(ctx, respuestaDeElysium(ctx, JSONArray(), creador = "com.otra.app", pc = "{\"enlazado\":false}"))
+        assertEquals(true, ElysiumFotos.enlazado(ctx))
     }
 
     @Test fun avisaAlCambiarYDejaDeAvisar() {

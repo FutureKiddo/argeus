@@ -135,6 +135,17 @@ interface Acciones {
     fun usarGuia(g: Guia?)
     fun disparar()
     fun ponerZoom(z: Float)
+    /**
+     * «Calibrar el nivel»: toma la postura de ahora como recta (el móvil apoyado recto). Devuelve la corrección en
+     * grados, o null si ahora no está casi recto (o mirando al suelo). La guarda quien la pide (en las preferencias).
+     */
+    fun calibrarNivel(): Float? = null
+    /** Una muestra del sensor de gravedad (m/s², ejes del móvil en vertical): mueve el nivel, sin esperar a la cámara. */
+    fun sensor(gx: Float, gy: Float, gz: Float, ahoraMs: Long) {}
+    /** El nivel empieza de cero (al volver a la app). */
+    fun reiniciarNivel() {}
+    /** Pone la corrección del nivel (de las preferencias, al arrancar o al quitarla). */
+    fun ponerCalibracionNivel(grados: Float) {}
     fun ponerFlash(f: Flash)
     fun enfocar(x: Float, y: Float)
     /** Mantener pulsado: fija el enfoque y la exposición ahí hasta que se toca otra vez. */
@@ -146,6 +157,14 @@ interface Acciones {
     /** Lo que has tocado de cada cámara de antes (por su id): su fecha, su flash, el papel… */
     val opciones: StateFlow<Map<String, OpcionesCamara>>
     fun ponerOpciones(id: String, o: OpcionesCamara)
+
+    /** Tu vitrina de cámaras de antes: en qué orden salen, cómo las has llamado y cuáles escondes. */
+    val vitrina: StateFlow<com.nocheconfy.argeus.logica.Vitrina>
+    fun ponerVitrina(v: com.nocheconfy.argeus.logica.Vitrina)
+
+    /** La fila «Efecto»: lo que va encima de cualquier cámara de antes (la fecha, el borde, la luz…). */
+    val efecto: StateFlow<com.nocheconfy.argeus.logica.EfectoCamara>
+    fun ponerEfecto(e: com.nocheconfy.argeus.logica.EfectoCamara)
 
     /** «Buscar foto»: mira la escena y propone hasta tres encuadres. */
     fun buscarFoto()
@@ -171,6 +190,12 @@ interface Acciones {
     fun limpiarError()
 }
 
+/**
+ * Hasta cuánto cambia el zoom de golpe, en veces (un pellizco: de 4× a 5× igual que de 1× a 1,25×); más que eso (un
+ * botón de lente) se desliza.
+ */
+private const val SALTO_ZOOM = 1.35f
+
 /** La de verdad: la cámara del móvil ([Estudio]) y la base de datos de fotos. */
 class AccionesReales(private val ctx: Context, private val ambito: CoroutineScope) : Acciones {
     val estudio = Estudio(ctx, ambito)
@@ -187,9 +212,12 @@ class AccionesReales(private val ctx: Context, private val ambito: CoroutineScop
     private var enfoques = 0
     private val guardadas = ctx.getSharedPreferences(com.nocheconfy.argeus.datos.Nombres.AJUSTES, Context.MODE_PRIVATE)
     override val opciones = MutableStateFlow(OpcionesCamara.deJson(guardadas.getString("opcionesCamaras", null)))
+    override val vitrina = MutableStateFlow(com.nocheconfy.argeus.logica.Vitrina.deJson(guardadas.getString("vitrina", null)))
+    override val efecto = MutableStateFlow(com.nocheconfy.argeus.logica.EfectoCamara.porNombre(guardadas.getString("efectoCamara", null)))
 
     init {
         estudio.opciones = opciones.value
+        estudio.efecto = efecto.value
         ambito.launch(Dispatchers.IO) {
             estudio.base.vaciarCaducadas()
             recargar()
@@ -211,11 +239,42 @@ class AccionesReales(private val ctx: Context, private val ambito: CoroutineScop
     override fun plan(p: PlanDisparo) = estudio.plan(p)
     override fun usarGuia(g: Guia?) = estudio.usarGuia(g)
     override fun disparar() = estudio.disparar(mandos.value.ajustesBlanco)
+    /**
+     * El zoom: el pellizco, los botones de lente y el de «Buscar foto» van todos al mismo zoom de CameraX, que vale a la
+     * vez para la vista, el análisis y la foto. Un salto grande (un botón: 1× → 2×) se desliza en vez de ir de golpe,
+     * como en las cámaras buenas: así el cambio de lente del móvil no se nota como un salto.
+     */
     override fun ponerZoom(z: Float) {
-        zoom.value = z.coerceIn(capacidades.value.zoom)
-        estudio.zoomActual = zoom.value
-        estudio.camara.zoom(zoom.value)
+        val destino = z.coerceIn(capacidades.value.zoom)
+        val desde = zoom.value
+        zoomSuave?.cancel()
+        val veces = destino.coerceAtLeast(0.01f) / desde.coerceAtLeast(0.01f)
+        if (veces in (1f / SALTO_ZOOM)..SALTO_ZOOM) { fijarZoom(destino); return }
+        zoomSuave = ambito.launch { deslizarZoom(desde, destino, 10) }
     }
+
+    private fun fijarZoom(z: Float) {
+        zoom.value = z
+        estudio.zoomActual = z
+        estudio.camara.zoom(z)
+    }
+
+    /** De [desde] a [hasta] en [pasos] (en escala de veces, que es como se nota el zoom: de 1× a 2× igual que de 2× a 4×). */
+    private suspend fun deslizarZoom(desde: Float, hasta: Float, pasos: Int) {
+        val a = desde.coerceAtLeast(0.1f)
+        for (k in 1..pasos) {
+            val t = k / pasos.toFloat()
+            val suave = t * t * (3 - 2 * t)
+            fijarZoom(a * Math.pow((hasta / a).toDouble(), suave.toDouble()).toFloat())
+            kotlinx.coroutines.delay(22)
+        }
+        fijarZoom(hasta)
+    }
+
+    override fun calibrarNivel(): Float? = estudio.horizonte.calibrar()
+    override fun sensor(gx: Float, gy: Float, gz: Float, ahoraMs: Long) = estudio.sensor(gx, gy, gz, ahoraMs)
+    override fun reiniciarNivel() = estudio.reiniciarNivel()
+    override fun ponerCalibracionNivel(grados: Float) { estudio.horizonte.calibracion = grados }
 
     private var zoomSuave: kotlinx.coroutines.Job? = null
 
@@ -230,13 +289,7 @@ class AccionesReales(private val ctx: Context, private val ambito: CoroutineScop
             val desde = zoom.value
             val hasta = estudio.zoomParaFoto(i)
             if (kotlin.math.abs(hasta - desde) < 0.04f) return@launch
-            val pasos = 12
-            for (k in 1..pasos) {
-                val t = k / pasos.toFloat()
-                val suave = t * t * (3 - 2 * t)
-                ponerZoom(desde + (hasta - desde) * suave)
-                kotlinx.coroutines.delay(28)
-            }
+            deslizarZoom(desde, hasta.coerceIn(capacidades.value.zoom), 12)
         }
     }
 
@@ -270,6 +323,17 @@ class AccionesReales(private val ctx: Context, private val ambito: CoroutineScop
         opciones.value = if (o.tocadas) opciones.value + (id to o) else opciones.value - id
         estudio.opciones = opciones.value
         guardadas.edit().putString("opcionesCamaras", OpcionesCamara.aJson(opciones.value)).apply()
+    }
+
+    override fun ponerVitrina(v: com.nocheconfy.argeus.logica.Vitrina) {
+        vitrina.value = v
+        guardadas.edit().apply { if (v.tocada) putString("vitrina", com.nocheconfy.argeus.logica.Vitrina.aJson(v)) else remove("vitrina") }.apply()
+    }
+
+    override fun ponerEfecto(e: com.nocheconfy.argeus.logica.EfectoCamara) {
+        efecto.value = e
+        estudio.efecto = e
+        guardadas.edit().putString("efectoCamara", e.name).apply()
     }
 
     override fun borrarGuia(id: String) {
@@ -329,7 +393,8 @@ class AccionesReales(private val ctx: Context, private val ambito: CoroutineScop
     )
 
     override suspend fun mandarAlPc(id: String): String? {
-        if (!ElysiumFotos.instalada(ctx)) return "Instala Elysium para Android para mandar fotos al PC"
+        // el botón solo sale con Elysium; esto es por si lo quitan con la foto abierta
+        if (!ElysiumFotos.instalada(ctx)) return "Elysium ya no está en este móvil"
         val t = tomas.value.firstOrNull { it.id == id } ?: return "Esa foto ya no está"
         // la que ya se guardó en la galería, si sigue ahí; si no (o nunca se guardó), se guarda ahora
         val previa = estudio.uriExportada(id)?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }

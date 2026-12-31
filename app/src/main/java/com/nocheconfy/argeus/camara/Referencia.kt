@@ -172,8 +172,8 @@ object Lector {
         cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, medidas) } ?: return null
         if (medidas.outWidth <= 0 || medidas.outHeight <= 0) return null
         val bmp = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = muestra(medidas, ladoMax) }) } ?: return null
-        val giro = runCatching { cr.openInputStream(uri)?.use { ExifInterface(it).rotationDegrees } }.getOrNull() ?: 0
-        return derecha(bmp, giro, ladoMax)
+        val (giro, espejo) = runCatching { cr.openInputStream(uri)?.use { orientacionExif(ExifInterface(it)) } }.getOrNull() ?: (0 to false)
+        return derecha(bmp, giro, espejo, ladoMax)
     }
 
     private fun antiguo(archivo: File, ladoMax: Int): Bitmap? {
@@ -181,8 +181,8 @@ object Lector {
         BitmapFactory.decodeFile(archivo.absolutePath, medidas)
         if (medidas.outWidth <= 0 || medidas.outHeight <= 0) return null
         val bmp = BitmapFactory.decodeFile(archivo.absolutePath, BitmapFactory.Options().apply { inSampleSize = muestra(medidas, ladoMax) }) ?: return null
-        val giro = runCatching { ExifInterface(archivo).rotationDegrees }.getOrDefault(0)
-        return derecha(bmp, giro, ladoMax)
+        val (giro, espejo) = runCatching { orientacionExif(ExifInterface(archivo)) }.getOrDefault(0 to false)
+        return derecha(bmp, giro, espejo, ladoMax)
     }
 
     private fun muestra(o: BitmapFactory.Options, ladoMax: Int): Int {
@@ -191,11 +191,15 @@ object Lector {
         return m
     }
 
-    private fun derecha(bmp: Bitmap, giro: Int, ladoMax: Int): Bitmap {
+    /** El giro y si va espejada (las orientaciones EXIF 2, 4, 5 y 7: primero se espeja y luego se gira). */
+    private fun orientacionExif(e: ExifInterface): Pair<Int, Boolean> = e.rotationDegrees to e.isFlipped
+
+    private fun derecha(bmp: Bitmap, giro: Int, espejo: Boolean, ladoMax: Int): Bitmap {
         val escala = minOf(1f, ladoMax.toFloat() / maxOf(bmp.width, bmp.height))
-        if (giro == 0 && escala >= 1f) return bmp
+        if (giro == 0 && !espejo && escala >= 1f) return bmp
         val m = Matrix().apply {
             postScale(escala, escala)
+            if (espejo) postScale(-1f, 1f)
             postRotate(giro.toFloat())
         }
         return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)

@@ -13,12 +13,15 @@ import com.nocheconfy.argeus.logica.Alineador
 import com.nocheconfy.argeus.logica.Buscador
 import com.nocheconfy.argeus.logica.Busqueda
 import com.nocheconfy.argeus.logica.Consejo
-import com.nocheconfy.argeus.logica.Encuadrador
+import com.nocheconfy.argeus.logica.Encaje
 import com.nocheconfy.argeus.logica.Entrenador
 import com.nocheconfy.argeus.logica.Esqueleto
 import com.nocheconfy.argeus.logica.Exposicion
 import com.nocheconfy.argeus.logica.Guia
+import com.nocheconfy.argeus.logica.girado
 import com.nocheconfy.argeus.logica.Horizonte
+import com.nocheconfy.argeus.logica.MarcoVisto
+import com.nocheconfy.argeus.logica.NivelEnVivo
 import com.nocheconfy.argeus.logica.Pelicula
 import com.nocheconfy.argeus.logica.PlanDisparo
 import com.nocheconfy.argeus.logica.Plano
@@ -57,8 +60,14 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
         val vivos: List<Esqueleto> = emptyList(),
         val propuesta: Propuesta? = null,
         val consejo: Consejo? = null,
+        /** El nivel (del sensor, unas 30 veces por segundo): lo torcido respecto al ángulo recto en que lo sujetas. */
         val giro: Float = 0f,
         val nivelado: Boolean = false,
+        /** Si el nivel sabe algo: mirando al suelo o al cielo no hay horizonte que medir. */
+        val nivelValido: Boolean = false,
+        val mirando: Horizonte.Mirando = Horizonte.Mirando.DELANTE,
+        /** Cómo sujetas el móvil: 0 en vertical, 90 girado a la izquierda, 180 boca abajo, 270 girado a la derecha. */
+        val orientacion: Int = 0,
         val plan: PlanDisparo = PlanDisparo.Ya,
         val cuenta: Int? = null,
         val disparando: Boolean = false,
@@ -77,10 +86,14 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
     val base = Base(contexto)
     private val referencia = Referencia(contexto)
     val horizonte = Horizonte()
+    /** El nivel va solo, desde el sensor (no espera al análisis de la cámara). */
+    val nivel = NivelEnVivo(horizonte)
 
     private val _estado = MutableStateFlow(Estado())
     val estado: StateFlow<Estado> = _estado
     private var alineador: Alineador? = null
+    /** Cómo estaba girado el mundo para «Buscar foto» ([Encaje.giroMundo]): sus encuadres van en ese marco. */
+    private var giroBusqueda = 0
     private var bucle: Job? = null
     private val buscador = Buscador()
     /** El buscador se toca desde el análisis y desde los botones: de uno en uno. */
@@ -89,6 +102,8 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
     @Volatile var zoomActual = 1f
     /** Lo que has tocado de cada cámara de antes (su fecha, su flash, el papel…): lo apunta quien lo cambia. */
     @Volatile var opciones: Map<String, com.nocheconfy.argeus.logica.OpcionesCamara> = emptyMap()
+    /** El efecto de la fila «Efecto» que va encima de las cámaras de antes. */
+    @Volatile var efecto: com.nocheconfy.argeus.logica.EfectoCamara = com.nocheconfy.argeus.logica.EfectoCamara.NINGUNO
 
     private var dueno: LifecycleOwner? = null
     private var vista: Preview.SurfaceProvider? = null
@@ -101,33 +116,72 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
         bucle = ambito.launch { mirar() }
     }
 
+    /**
+     * Una muestra del sensor de gravedad (o del acelerómetro filtrado): el nivel se mueve aunque el análisis vaya lento
+     * o esté parado, y al girar el móvil a horizontal la foto también se guardará en horizontal.
+     */
+    fun sensor(gx: Float, gy: Float, gz: Float, ahoraMs: Long = System.currentTimeMillis()) {
+        val l = nivel.muestra(gx, gy, gz, ahoraMs) ?: return
+        if (l.orientacion != camara.orientacion) camara.orientar(l.orientacion)
+        _estado.update { it.copy(giro = l.giro, nivelado = l.nivelado, nivelValido = l.valido, mirando = l.mirando, orientacion = l.orientacion) }
+    }
+
+    /** El nivel empieza de cero (al volver a la app: nada de un ángulo de antes). */
+    fun reiniciarNivel() {
+        nivel.reiniciar()
+        _estado.update { it.copy(nivelValido = false, nivelado = false, giro = 0f) }
+    }
+
     /** A cada lectura del analizador: guía, encuadre y consejo (el encuadre, unas 4 veces por segundo). */
     private suspend fun mirar() {
         var ultimoEncuadre = 0L
+        var clave: List<Any>? = null
         analizador.lectura.collect { l ->
             l ?: return@collect
             val e = _estado.value
-            val lectura = alineador?.leer(l.fotograma)
+            // la guía de postura, con el mundo derecho (en horizontal, la persona de pie y no tumbada)
+            val lectura = alineador?.leer(l.fotograma.girado(Encaje.giroMundo(camara.orientacion, camara.frontal)))
             var propuesta = e.propuesta
+            // se encuadra y se aconseja como lo ves, derecho: en horizontal, el aire sobre la cabeza es el de arriba
+            // de verdad, y con la de delante, «a la derecha» es tu derecha en el visor (la propuesta vuelve al análisis)
+            val marco = MarcoVisto(camara.orientacion, camara.frontal)
+            val sujetos = marco.sujetos(l.fotograma.sujetos)
+            var propuestaVista = propuesta?.let(marco::aMarco)
             if (l.fotograma.momento - ultimoEncuadre > 250) {
                 ultimoEncuadre = l.fotograma.momento
-                propuesta = withContext(Dispatchers.Default) {
-                    Encuadrador.proponer(l.fotograma.sujetos, e.proporcion, l.ancho, l.alto, e.plano, camara.capacidades.value.zoom.endInclusive.coerceAtMost(3f), horizonte.giro)
+                // con otra proporción, otro plano u otra postura, lo de antes ya no vale para comparar
+                val ahora = listOf(e.proporcion, e.plano, marco.orientacion, marco.frontal)
+                val anterior = propuestaVista.takeIf { clave == ahora }
+                clave = ahora
+                propuestaVista = withContext(Dispatchers.Default) {
+                    marco.proponer(sujetos, e.proporcion, l.ancho, l.alto, e.plano, camara.capacidades.value.zoom.endInclusive.coerceAtMost(3f), anterior)
                 }
+                propuesta = marco.deMarco(propuestaVista)
             }
-            val consejo = if (lectura != null) null else propuesta?.let {
-                Entrenador.consejos(l.fotograma.sujetos, it, horizonte.giro, l.luz, camara.capacidades.value.zoom.endInclusive > 1.2f).firstOrNull()
+            val giro = if (horizonte.valido) horizonte.giro else 0f
+            val consejo = if (lectura != null) null else propuestaVista?.let {
+                Entrenador.consejos(sujetos, it, giro, l.luz, camara.capacidades.value.zoom.endInclusive > 1.2f).firstOrNull()
             }
-            // (con update: lo que se haya cambiado mientras se calculaba el encuadre, como la proporción, no se pierde)
-            _estado.update { it.copy(lectura = lectura, vivos = l.fotograma.cuerpos, propuesta = propuesta, consejo = consejo, giro = horizonte.giro, nivelado = horizonte.nivelado) }
+            // (con update: lo que se haya cambiado mientras se calculaba el encuadre, como la proporción, no se pierde;
+            // el nivel no se toca aquí: lo pone el sensor)
+            _estado.update { it.copy(lectura = lectura, vivos = l.fotograma.cuerpos, propuesta = propuesta, consejo = consejo) }
             if (lectura?.disparar == true && !e.disparando) disparar()
             val vista = l.vista
             if (vista != null && _estado.value.busqueda != null) withContext(Dispatchers.Default) {
                 turnoBuscador.withLock {
+                    // «Buscar foto» mira el mundo derecho (en horizontal, girado como sujetas el móvil; sin espejo: con
+                    // la de delante ya dice los consejos al revés) y lo que encuentra vuelve a las coordenadas del visor.
+                    // Si giras el móvil, vuelve a mirar: lo de antes estaba en la otra postura.
+                    val g = Encaje.giroMundo(camara.orientacion, camara.frontal)
+                    if (g != giroBusqueda) { giroBusqueda = g; buscador.empezar(l.fotograma.momento, zoomActual) }
+                    val tumbado = g % 180 != 0
+                    buscador.girada = tumbado
                     buscador.proporcion = _estado.value.proporcion
                     buscador.zoomMaximo = camara.capacidades.value.zoom.endInclusive.coerceIn(1f, 5f)
-                    val b = buscador.fotograma(vista, l.fotograma.sujetos + l.fotograma.objetos, zoomActual, l.fotograma.momento, l.ancho, l.alto, camara.frontal)
-                    _estado.update { it.copy(busqueda = b) }
+                    val (ancho, alto) = if (tumbado) l.alto to l.ancho else l.ancho to l.alto
+                    val cosas = (l.fotograma.sujetos + l.fotograma.objetos).map { it.copy(caja = Encaje.girar(it.caja, g)) }
+                    val b = buscador.fotograma(vista.girada(g), cosas, zoomActual, l.fotograma.momento, ancho, alto, camara.frontal)
+                    _estado.update { it.copy(busqueda = b?.conRecortes { r -> Encaje.deMundo(r, g) }) }
                 }
             }
         }
@@ -140,6 +194,7 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
         analizador.buscarEscena = true
         ambito.launch {
             turnoBuscador.withLock {
+                giroBusqueda = Encaje.giroMundo(camara.orientacion, camara.frontal)
                 buscador.empezar(System.currentTimeMillis(), zoomActual)
                 _estado.update { it.copy(busqueda = buscador.actual) }
             }
@@ -276,22 +331,39 @@ class Estudio(private val contexto: Context, private val ambito: CoroutineScope)
         val id = UUID.randomUUID().toString()
         val carpeta = File(contexto.filesDir, "fotos").apply { mkdirs() }
         val archivo = File(carpeta, "$id.jpg")
-        val datos = camara.disparar(archivo)
+        // cómo estaba todo justo al disparar: cómo sujetabas el móvil y lo torcido que estaba (del sensor, no del encuadre)
+        val montaje = camara.montaje()
+        // (en la foto de delante sin espejo, el giro sale al revés que en lo que ves)
+        val inclinacion = horizonte.giro.takeIf { horizonte.valido }?.let { if (montaje.frontal && !montaje.espejoFoto) -it else it }
+        val datos = camara.disparar(archivo).copy(inclinacion = inclinacion)
+        val ahora = System.currentTimeMillis()
         // con un encuadre de «Buscar foto» elegido al que aún no has llegado, la foto se guarda ya recortada a él
-        val deBusqueda = turnoBuscador.withLock { buscador.recorteFoto() }
-        // el encuadre propuesto se guarda como recorte inicial (se puede quitar en el editor)
+        val deBusqueda = turnoBuscador.withLock { buscador.recorteFoto()?.let { Encaje.deMundo(it, giroBusqueda) } }
         val revelado = Revelado(
             pelicula = e.pelicula.id, ajustes = extra,
-            recorte = deBusqueda ?: e.propuesta?.recorte?.takeIf { e.plano != Plano.AUTO || e.propuesta.zoom > 1.05f },
-            giro = if (deBusqueda != null) 0f else e.propuesta?.giro ?: 0f,
-            // las cámaras de antes traen su marco (la fecha naranja, la instantánea) y lo que les hayas tocado
-            marco = opcionesDe(e.pelicula).marcoDe(e.pelicula),
-            efectos = opcionesDe(e.pelicula).efectosDe(e.pelicula),
+            // lo que se guarda es lo que se veía claro en el visor: la proporción o el plano que has elegido. El encuadre
+            // automático no recorta nunca, y nada se endereza a escondidas (el editor lo ofrece). El original no se toca.
+            recorte = Encaje.recorteAlDisparar(deBusqueda, Encaje.zona(e.proporcion, e.plano, e.propuesta, e.pelicula.esCamara), montaje),
+            giro = 0f,
+            // las cámaras de antes traen su marco (la fecha naranja, la instantánea), lo que les hayas tocado y,
+            // encima, el efecto de la fila «Efecto»
+            marco = efecto.marco(e.pelicula, opcionesDe(e.pelicula), datos.momento ?: java.time.LocalDateTime.now()),
+            efectos = efecto.efectos(e.pelicula, opcionesDe(e.pelicula), com.nocheconfy.argeus.logica.EfectoCamara.semillaDe(ahora)),
         )
-        val toma = Toma(id, archivo.absolutePath, System.currentTimeMillis(), revelado = revelado, datos = datos)
+        // las medidas de la foto ya derecha (en horizontal, más ancha que alta): el editor recorta sobre ellas
+        val (ancho, alto) = withContext(Dispatchers.IO) { medidas(archivo) }
+        val toma = Toma(id, archivo.absolutePath, ahora, revelado = revelado, datos = datos, ancho = ancho, alto = alto)
         withContext(Dispatchers.IO) { base.guardar(toma, e.sesion) }
         _estado.value = _estado.value.copy(ultima = toma, fotosSesion = _estado.value.fotosSesion + 1)
     }
+
+    /** Ancho y alto de la foto como se ve (con el giro del EXIF puesto); 0 × 0 si no se pueden leer. */
+    private fun medidas(f: File): Pair<Int, Int> = runCatching {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(f.absolutePath, o)
+        val giro = androidx.exifinterface.media.ExifInterface(f).rotationDegrees
+        if (giro % 180 == 0) o.outWidth to o.outHeight else o.outHeight to o.outWidth
+    }.getOrDefault(0 to 0)
 
     private fun opcionesDe(p: Pelicula) = opciones[p.id] ?: com.nocheconfy.argeus.logica.OpcionesCamara()
 

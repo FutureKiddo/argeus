@@ -47,6 +47,10 @@ object Iconos {
     val derecha = icono("derecha", "M9.5 6l6 6-6 6")
     val descargar = icono("descargar", "M12 4v11M7 10l5 5 5-5M5 20h14")
     val ojo = icono("ojo", "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z")
+    /** El ojo tachado: escondida. */
+    val ojoNo = icono("ojoNo", "M9.9 5.8A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.3 3.1M14.1 14.1A3 3 0 0 1 9.9 9.9M6.6 6.6C4 8.3 2.5 12 2.5 12S6 18.5 12 18.5c1.9 0 3.6-.6 5-1.5M4 4l16 16")
+    /** El lápiz: cambiar el nombre. */
+    val lapiz = icono("lapiz", "M15.5 4.5l4 4L9 19H5v-4zM13 7l4 4")
 
     // ---- la cámara
     val rayo = icono("rayo", "M13 3L5 13.5h6L10 21l8-10.5h-6z")

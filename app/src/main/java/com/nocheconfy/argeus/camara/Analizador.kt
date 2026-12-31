@@ -14,6 +14,8 @@ import com.google.mlkit.vision.pose.PoseLandmark
 import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import com.nocheconfy.argeus.logica.Articulacion
 import com.nocheconfy.argeus.logica.Bordes
+import com.nocheconfy.argeus.logica.Encaje
+import com.nocheconfy.argeus.logica.Encaje.casiEntera
 import com.nocheconfy.argeus.logica.Esqueleto
 import com.nocheconfy.argeus.logica.Exposicion
 import com.nocheconfy.argeus.logica.Fotograma
@@ -30,6 +32,9 @@ import java.util.concurrent.TimeUnit
  * Mira cada fotograma de la cámara (en su propio hilo, quedándose solo con el último): la luz (histograma), los
  * bordes (para guías sin personas), las caras y la postura de las personas. Todo en el móvil con ML Kit.
  * Las coordenadas salen 0..1 en la imagen derecha (girada como la ves), sin espejo; el visor espeja si es la frontal.
+ * Con el móvil en horizontal, ML Kit recibe la imagen con el mundo derecho (si no, vería a la gente tumbada) y lo que
+ * encuentra vuelve a esas mismas coordenadas. La luz, los bordes y la vista de «Buscar foto» van siempre en vertical,
+ * como el visor.
  */
 class Analizador : ImageAnalysis.Analyzer {
 
@@ -40,6 +45,8 @@ class Analizador : ImageAnalysis.Analyzer {
     val lectura: StateFlow<Lectura?> = _lectura
 
     @Volatile var frontal = false
+    /** Cómo sujetas el móvil (0, 90, 180, 270: Surface.ROTATION_* en grados), para que ML Kit vea el mundo derecho. */
+    @Volatile var orientacion = 0
     /** Qué detectores trabajan (apagar lo que no se usa ahorra batería). */
     @Volatile var buscarPersonas = true
     @Volatile var buscarCaras = true
@@ -69,6 +76,16 @@ class Analizador : ImageAnalysis.Analyzer {
     override fun analyze(imagen: ImageProxy) {
         try {
             val giro = imagen.imageInfo.rotationDegrees
+            // lo que hay que girar además para que ML Kit vea el mundo derecho (0 con el móvil en vertical)
+            val mundo = Encaje.giroMundo(orientacion, frontal)
+            val giroMl = (giro + mundo) % 360
+            val anchoMl = if (giroMl % 180 == 0) imagen.width else imagen.height
+            val altoMl = if (giroMl % 180 == 0) imagen.height else imagen.width
+            fun deMundo(r: Recorte) = if (mundo == 0) r else Encaje.deMundo(r, mundo)
+            fun deMundo(e: Esqueleto) = if (mundo == 0) e else Esqueleto(e.puntos.mapValues { (_, p) ->
+                val (x, y) = Encaje.puntoDeMundo(p.x, p.y, mundo)
+                PuntoCuerpo(x, y, p.confianza)
+            })
             val vista = if (buscarEscena) vistaDerecha(imagen, giro) else null
             val (lumas, lw, lh) = if (vista != null) Triple(vista.y, vista.ancho, vista.alto) else lumasDerechas(imagen, giro)
             val medida = Exposicion.medir(lumas)
@@ -76,6 +93,14 @@ class Analizador : ImageAnalysis.Analyzer {
             val ahora = System.currentTimeMillis()
             val anchoDerecho = if (giro % 180 == 0) imagen.width else imagen.height
             val altoDerecho = if (giro % 180 == 0) imagen.height else imagen.width
+            // la parte que comparten la vista y la foto (el ViewPort de 3:4); con el análisis en 4:3, la imagen entera
+            val corte = imagen.cropRect
+            val zona = Encaje.zonaDeBufer(corte.left, corte.top, corte.right, corte.bottom, imagen.width, imagen.height, giro)
+            val entera = zona.casiEntera()
+            fun enZona(r: Recorte) = if (entera) r else Encaje.deAnalisis(r, zona)
+            fun enZona(e: Esqueleto) = if (entera) e else Esqueleto(e.puntos.mapValues { (_, p) ->
+                PuntoCuerpo((p.x - zona.x) / zona.ancho, (p.y - zona.y) / zona.alto, p.confianza)
+            })
             var cuerpos = _lectura.value?.fotograma?.cuerpos ?: emptyList()
             var sujetos = _lectura.value?.fotograma?.sujetos ?: emptyList()
             var objetos = if (buscarEscena) _lectura.value?.fotograma?.objetos ?: emptyList() else emptyList()
@@ -83,16 +108,17 @@ class Analizador : ImageAnalysis.Analyzer {
             val media = imagen.image
             if (media != null && ahora - ultimoMl >= 80 && (buscarPersonas || buscarCaras)) {
                 ultimoMl = ahora
-                val entrada = InputImage.fromMediaImage(media, giro)
-                cuerpos = if (buscarPersonas) detectarCuerpos(entrada, anchoDerecho, altoDerecho) else emptyList()
-                val listaCaras = if (buscarCaras) detectarCaras(entrada, anchoDerecho, altoDerecho, lumas, lw, lh) else emptyList()
+                val entrada = InputImage.fromMediaImage(media, giroMl)
+                cuerpos = if (buscarPersonas) detectarCuerpos(entrada, anchoMl, altoMl).map { enZona(deMundo(it)) } else emptyList()
+                val listaCaras = if (buscarCaras) detectarCaras(entrada, anchoMl, altoMl, { deMundo(it) }, lumas, lw, lh).map { it.copy(caja = enZona(it.caja)) } else emptyList()
                 sujetos = listaCaras + cuerpos.mapNotNull { c -> c.caja()?.let { Sujeto(Sujeto.Tipo.PERSONA, it) } }
             }
             if (media != null && buscarEscena && ahora - ultimasCosas >= 250) {
                 ultimasCosas = ahora
-                objetos = Objetos.limpiar(detectarCosas(InputImage.fromMediaImage(media, giro), anchoDerecho, altoDerecho), sujetos)
+                objetos = Objetos.limpiar(detectarCosas(InputImage.fromMediaImage(media, giroMl), anchoMl, altoMl).map { it.copy(caja = enZona(deMundo(it.caja))) }, sujetos)
             }
-            _lectura.value = Lectura(Fotograma(ahora, cuerpos, sujetos, bordes, objetos), medida, anchoDerecho, altoDerecho, vista)
+            val (anchoZona, altoZona) = if (entera) anchoDerecho to altoDerecho else (anchoDerecho * zona.ancho).toInt() to (altoDerecho * zona.alto).toInt()
+            _lectura.value = Lectura(Fotograma(ahora, cuerpos, sujetos, bordes, objetos), medida, anchoZona, altoZona, vista)
         } catch (e: Exception) {
             android.util.Log.w("Argeus", "Análisis: ${e.message}")
         } finally {
@@ -111,15 +137,17 @@ class Analizador : ImageAnalysis.Analyzer {
         return if (puntos.values.count { it.confianza > 0.5f } >= 5) listOf(Esqueleto(puntos)) else emptyList()
     }
 
-    private fun detectarCaras(entrada: InputImage, w: Int, h: Int, lumas: FloatArray, lw: Int, lh: Int): List<Sujeto> {
+    /** Las caras, ya en las coordenadas del análisis ([deMundo]); la luz se mide ahí, donde están las [lumas]. */
+    private fun detectarCaras(entrada: InputImage, w: Int, h: Int, deMundo: (Recorte) -> Recorte, lumas: FloatArray, lw: Int, lh: Int): List<Sujeto> {
         val lista = Tasks.await(caras.process(entrada), 600, TimeUnit.MILLISECONDS)
         return lista.map { f ->
             val b = f.boundingBox
-            val caja = Recorte(b.left.toFloat() / w, b.top.toFloat() / h, b.width().toFloat() / w, b.height().toFloat() / h)
+            val caja = deMundo(Recorte(b.left.toFloat() / w, b.top.toFloat() / h, b.width().toFloat() / w, b.height().toFloat() / h))
             val ojos = listOfNotNull(f.leftEyeOpenProbability, f.rightEyeOpenProbability).minOrNull()
             Sujeto(
                 Sujeto.Tipo.CARA, caja,
-                // el ángulo Y de ML Kit: positivo = mira a su izquierda (a la derecha de la foto)
+                // el ángulo Y de ML Kit: positivo = mira a su izquierda (a la derecha de la foto, en el mundo derecho y sin
+                // espejo: así lo usa el encuadre, que trabaja en ese marco)
                 mirada = (f.headEulerAngleY / 40f).coerceIn(-1f, 1f),
                 ojosAbiertos = ojos,
                 luz = luzMedia(lumas, lw, lh, caja),

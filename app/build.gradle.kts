@@ -28,9 +28,9 @@ android {
         applicationId = if (puente) "com.nocheconfy.iridia" else "com.nocheconfy.argeus"
         minSdk = 29
         targetSdk = 36
-        // la 0.4.0 (com.nocheconfy.iridia) era la 5: el puente es la 6 y Argeus empieza en la 7
-        versionCode = if (puente) 6 else 7
-        versionName = if (puente) "0.4.1-puente" else "0.5.0"
+        // la 0.4.0 (com.nocheconfy.iridia) era la 5: el puente es la 6, Argeus empezó en la 7 (0.5.0) y la 0.6.0 es la 8
+        versionCode = if (puente) 6 else 8
+        versionName = if (puente) "0.4.1-puente" else "0.6.0"
         manifestPlaceholders["puente"] = puente.toString()
         buildConfigField("boolean", "PUENTE", puente.toString())
         // el puente se llama «Argeus (antes)»: mientras estén las dos, no hay dos Argeus iguales en el cajón

@@ -81,6 +81,12 @@ data class DatosToma(
     val ultraHdr: Boolean = false,
     /** Megapíxeles de la foto tal como salió del sensor. */
     val megapixeles: Float? = null,
+    /**
+     * Lo torcida que sale la foto por cómo estaba el móvil al disparar (grados; + = girada en el sentido de las agujas
+     * del reloj), medido por el sensor en ese momento; null si no se sabía (mirando al suelo, sin sensor). El editor lo
+     * usa para «Enderezar»; la foto no se endereza sola.
+     */
+    val inclinacion: Float? = null,
 ) {
     /** «26 mm · f/1.8 · 1/120 s · ISO 200» (solo lo que se sabe). */
     fun ficha(): String = listOfNotNull(

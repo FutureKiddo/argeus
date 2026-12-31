@@ -68,6 +68,12 @@ data class Esqueleto(val puntos: Map<Articulacion, PuntoCuerpo>) {
     /** El mismo cuerpo dado la vuelta (izquierda ↔ derecha), en espejo sobre x. */
     fun espejo() = Esqueleto(puntos.entries.associate { (a, p) -> a.espejo to p.copy(x = 1f - p.x) })
 
+    /** El mismo esqueleto con la imagen girada [grados] en el sentido de las agujas ([Encaje.girarPunto]). */
+    fun girado(grados: Int): Esqueleto = if (((grados % 360) + 360) % 360 == 0) this else Esqueleto(puntos.mapValues { (_, p) ->
+        val (x, y) = Encaje.girarPunto(p.x, p.y, grados)
+        p.copy(x = x, y = y)
+    })
+
     companion object {
         fun dist(x0: Float, y0: Float, x1: Float, y1: Float) = sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0))
     }

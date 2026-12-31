@@ -12,8 +12,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -86,10 +84,11 @@ import com.nocheconfy.argeus.ui.piezas.PanelBusqueda
 import com.nocheconfy.argeus.ui.piezas.hallazgoEn
 import com.nocheconfy.argeus.ui.piezas.textoBusqueda
 import com.nocheconfy.argeus.ui.piezas.CarruselPeliculas
-import com.nocheconfy.argeus.ui.piezas.CarruselCamaras
+import com.nocheconfy.argeus.ui.aparatos.PantallaAparato
 import com.nocheconfy.argeus.ui.piezas.CuadroEnfoque
 import com.nocheconfy.argeus.ui.piezas.Cuadricula
 import com.nocheconfy.argeus.ui.piezas.EsquinasEncuadre
+import com.nocheconfy.argeus.ui.piezas.ZonaClara
 import com.nocheconfy.argeus.ui.piezas.Etiqueta
 import com.nocheconfy.argeus.ui.piezas.FotoDe
 import com.nocheconfy.argeus.ui.piezas.FotoGuia
@@ -166,9 +165,22 @@ fun PantallaVisor(amb: Ambiente, activa: Boolean) {
     // el nombre de la película en grande al cambiarla
     var vezPelicula by remember { mutableIntStateOf(0) }
     fun ponerPelicula(p: Pelicula) { acc.pelicula(p); vezPelicula++ }
-    // películas o cámaras enteras de antes (lo que sale en el carrusel y al deslizar)
-    var verCamaras by remember { mutableStateOf(e.pelicula.esCamara) }
-    val lista = if (verCamaras) Pelicula.CAMARAS else Pelicula.TODAS
+    // una cámara de antes es el aparato entero (PantallaAparato); este visor es el de las películas. Se acuerda de la
+    // última de cada lado para volver a ella.
+    var ultimaPelicula by remember { mutableStateOf(e.pelicula.id.takeIf { !e.pelicula.esCamara }) }
+    var ultimaCamara by remember { mutableStateOf(e.pelicula.id.takeIf { e.pelicula.esCamara }) }
+    LaunchedEffect(e.pelicula.id) { if (e.pelicula.esCamara) ultimaCamara = e.pelicula.id else ultimaPelicula = e.pelicula.id }
+    fun aLasCamaras() {
+        val v = acc.vitrina.value.aLaVista()
+        nav.mandos = false
+        sentidos.oir(Sonido.Look); sentidos.sentir(Haptica.Tic, vista)
+        ponerPelicula(v.firstOrNull { it.id == ultimaCamara } ?: v.first())
+    }
+    fun aLasPeliculas() {
+        sentidos.oir(Sonido.Look); sentidos.sentir(Haptica.Tic, vista)
+        ponerPelicula(Pelicula.TODAS.firstOrNull { it.id == ultimaPelicula } ?: Pelicula.TODAS.first())
+    }
+    val lista = Pelicula.TODAS
 
     // la lupa: al mover el enfoque a mano, la imagen se acerca un momento para ver si está nítido
     var lupa by remember { mutableStateOf(false) }
@@ -204,6 +216,11 @@ fun PantallaVisor(amb: Ambiente, activa: Boolean) {
     val matriz = remember(e.pelicula.id, mandos.blanco) { VistaPrevia.matriz(e.pelicula, 1f, mandos.ajustesBlanco) }
     val imagenCamara = LocalImagenCamara.current
     val pendientes = tomas.count { it.estado == Toma.Estado.NUEVA }
+
+    if (e.pelicula.esCamara) {
+        PantallaAparato(amb, activa, destello.value, alPeliculas = { aLasPeliculas() }, alElegir = { ponerPelicula(it) })
+        return
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Colores.Fondo)) {
         val densidad = LocalDensity.current
@@ -310,9 +327,17 @@ fun PantallaVisor(amb: Ambiente, activa: Boolean) {
                         androidx.compose.runtime.CompositionLocalProvider(LocalVivo provides vivo) { imagenCamara(Modifier.fillMaxSize(), matriz) }
                     }
                     if (prefs.cuadricula) Cuadricula(prefs.rejilla)
-                    if (e.guia == null) EsquinasEncuadre(e.propuesta?.recorte?.takeIf { e.busqueda == null })
+                    // lo que se guarda: la zona clara (la proporción o el plano elegido); en automático, la imagen entera
+                    val zona = com.nocheconfy.argeus.logica.Encaje.zona(e.proporcion, e.plano, e.propuesta, e.pelicula.esCamara)
+                    ZonaClara(zona?.let { if (frontal) com.nocheconfy.argeus.logica.Encaje.espejar(it) else it })
+                    // en automático, las esquinas son solo una guía (la foto no se recorta a ellas)
+                    if (e.guia == null) EsquinasEncuadre(
+                        // (solo si propone acercarse algo: si no, las esquinas serían el borde de siempre)
+                        e.propuesta?.takeIf { e.busqueda == null && e.plano == com.nocheconfy.argeus.logica.Plano.AUTO && it.zoom > 1.04f }?.recorte?.let { if (frontal) com.nocheconfy.argeus.logica.Encaje.espejar(it) else it },
+                        velo = false,
+                    )
                     e.busqueda?.let { MarcosBusqueda(it, espejo = frontal) }
-                    if (prefs.nivel && e.guia == null) Nivel(e.giro, e.nivelado)
+                    if (prefs.nivel && e.guia == null) Nivel(e.giro, e.nivelado, valido = e.nivelValido, orientacion = e.orientacion)
                     CuadroEnfoque(enfoque)
                     e.guia?.let { g ->
                         // la foto de la guía, medio transparente: entera (fantasma) o solo la persona (silueta)
@@ -404,16 +429,31 @@ fun PantallaVisor(amb: Ambiente, activa: Boolean) {
                                     BotonBuscarFoto(corto = pro) { acc.buscarFoto() }
                                     Spacer(Modifier.width(6.dp))
                                 }
-                                if (e.propuesta != null) Etiqueta(
+                                Etiqueta(
                                     e.proporcion.nombre, fondo = Colores.Velo,
                                     modifier = Modifier.pulsable(Sonido.Tic, Haptica.Tic, etiqueta = "Cambiar la proporción") {
                                         val p = Proporcion.entries[(e.proporcion.ordinal + 1) % Proporcion.entries.size]
                                         acc.proporcion(p); decir("Proporción ${p.nombre}")
                                     },
                                 )
+                                Spacer(Modifier.width(6.dp))
+                                // el plano: en automático solo guía; uno elegido se ve como la zona clara y se guarda así
+                                Etiqueta(
+                                    e.plano.corto, fondo = Colores.Velo,
+                                    modifier = Modifier
+                                        .pulsable(Sonido.Tic, Haptica.Tic, etiqueta = "Cambiar el plano") {
+                                            val p = com.nocheconfy.argeus.logica.Plano.entries[(e.plano.ordinal + 1) % com.nocheconfy.argeus.logica.Plano.entries.size]
+                                            acc.plano(p); decir(if (p == com.nocheconfy.argeus.logica.Plano.AUTO) "Plano automático" else p.nombre)
+                                        }
+                                        .semantics { stateDescription = e.plano.nombre },
+                                )
                                 Spacer(Modifier.weight(1f))
-                                AnimatedVisibility(prefs.nivel && e.nivelado, enter = fadeIn(tween(160)) + scaleIn(Muelles.espacialRapido(), 0.8f), exit = fadeOut(tween(160))) {
+                                AnimatedVisibility(prefs.nivel && e.nivelValido && e.nivelado, enter = fadeIn(tween(160)) + scaleIn(Muelles.espacialRapido(), 0.8f), exit = fadeOut(tween(160))) {
                                     Etiqueta("Nivelado", fondo = Colores.Velo)
+                                }
+                                // mirando al suelo o al cielo no hay horizonte: se dice en vez de enseñar un ángulo viejo
+                                AnimatedVisibility(prefs.nivel && e.guia == null && !e.nivelValido && e.mirando != com.nocheconfy.argeus.logica.Horizonte.Mirando.DELANTE, enter = fadeIn(tween(160)), exit = fadeOut(tween(160))) {
+                                    Etiqueta(if (e.mirando == com.nocheconfy.argeus.logica.Horizonte.Mirando.ABAJO) "Mirando abajo" else "Mirando arriba", fondo = Colores.Velo)
                                 }
                             }
                         }
@@ -455,25 +495,11 @@ fun PantallaVisor(amb: Ambiente, activa: Boolean) {
             ) { enPro ->
                 if (enPro) Pro(amb, mandos, disparos) { decir(it) }
                 else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Segmentado(listOf("Películas", "Cámaras"), if (verCamaras) 1 else 0, Modifier.width(236.dp), alto = 36.dp) { i ->
-                        if ((i == 1) != verCamaras) { verCamaras = i == 1; sentidos.oir(Sonido.Look); sentidos.sentir(Haptica.Tic, vista) }
-                    }
+                    // «Cámaras» lleva a la última cámara de antes que usaste, con su aparato entero
+                    Segmentado(listOf("Películas", "Cámaras"), 0, Modifier.width(236.dp), alto = 36.dp) { i -> if (i == 1) aLasCamaras() }
                     Spacer(Modifier.height(12.dp))
-                    AnimatedContent(
-                        verCamaras,
-                        transitionSpec = {
-                            val d = if (targetState) 1 else -1
-                            (slideInHorizontally(Muelles.espacial()) { d * it / 3 } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(200)) { -d * it / 3 } + fadeOut(tween(140)))
-                        },
-                        label = "familia",
-                    ) { camaras ->
-                        Box(Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.Center) {
-                            if (camaras) CarruselCamaras(
-                                Pelicula.CAMARAS, e.pelicula, tocadas = opcionesCamaras.keys,
-                                alAjustes = { p -> if (p.id != e.pelicula.id) ponerPelicula(p); nav.hoja = HojaAbierta.Camara(p.id) },
-                            ) { ponerPelicula(it) }
-                            else CarruselPeliculas(Pelicula.TODAS, e.pelicula) { ponerPelicula(it) }
-                        }
+                    Box(Modifier.fillMaxWidth().height(60.dp), contentAlignment = Alignment.Center) {
+                        CarruselPeliculas(Pelicula.TODAS, e.pelicula) { ponerPelicula(it) }
                     }
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -5,10 +5,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Log
+import androidx.annotation.VisibleForTesting
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -20,11 +23,22 @@ import org.json.JSONObject
  * Solo viaja lo que ya está en la galería (Imágenes/Argeus): Argeus le pasa a Elysium sus URI content://media y
  * Elysium las lee con su propio permiso de fotos y las sube cuando puede. Nada se copia ni se pasan permisos.
  * El envío solo, al guardar, va apagado de serie; en cada foto hay un botón «Mandar al PC».
+ *
+ * Todo esto solo aparece si Elysium Móvil está instalado y firmado con su clave de publicación ([instalada]): sin él,
+ * Argeus no enseña nada de «al PC». Las pantallas lo vuelven a mirar al volver a primer plano (se puede instalar o
+ * quitar con Argeus abierta).
  */
 object ElysiumFotos {
     const val PAQUETE = "com.nocheconfy.elysium"
     const val FOTOS = "com.nocheconfy.elysium.FOTOS"
     const val ESTADO = "com.nocheconfy.elysium.FOTOS_ESTADO"
+    /** La pantalla «Enlaza tu PC» de Elysium Móvil (desde la 3.4.0; si ya está enlazado, abre «Tu PC»). */
+    const val ENLAZAR = "com.nocheconfy.elysium.ENLAZAR"
+    /**
+     * SHA-256 del certificado de publicación de Elysium Móvil (su clave propia; desde la 3.3.0 con rotación V3). Una
+     * app que se llame igual con otra firma, o un Elysium de depuración, no cuenta.
+     */
+    const val FIRMA = "261d66a0f91c42ab4a65899618c1923639783600f53f5fe67ce504714a84a8e8"
     const val VERSION = 1
     const val MAXIMO_FOTOS = 50
     const val MAXIMO_JSON = 64 * 1024
@@ -136,7 +150,35 @@ object ElysiumFotos {
 
     // ------------------------------------------------------------------ Android
 
-    fun instalada(ctx: Context): Boolean = runCatching { ctx.packageManager.getPackageInfo(PAQUETE, 0) }.isSuccess
+    /** La que se compara. Solo las pruebas la cambian, por la de su certificado de mentira. */
+    @VisibleForTesting internal var firmaEsperada = FIRMA
+
+    /** ¿Está Elysium Móvil, firmado con su clave? Barato: se puede mirar en cada onResume. */
+    fun instalada(ctx: Context): Boolean = firmada(ctx.packageManager, firmaEsperada)
+
+    /**
+     * Lo mismo que PackageManager.hasSigningCertificate(…, CERT_INPUT_SHA256): vale el certificado con el que está
+     * firmado o uno de su rotación (así sigue valiendo si Elysium rota otra vez de clave).
+     */
+    internal fun firmada(pm: PackageManager, firma: String): Boolean {
+        val info = try {
+            pm.getPackageInfo(PAQUETE, PackageManager.GET_SIGNING_CERTIFICATES)
+        } catch (_: Exception) {
+            return false
+        }
+        val s = info.signingInfo ?: return false
+        val certificados = (if (s.hasMultipleSigners()) s.apkContentsSigners else s.signingCertificateHistory) ?: return false
+        return certificados.any { huella(it.toByteArray()).equals(firma, ignoreCase = true) }
+    }
+
+    internal fun huella(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /** ¿Elysium tiene un PC enlazado? Lo dice en cada FOTOS_ESTADO (pc.enlazado); null si aún no ha dicho nada. */
+    fun enlazado(ctx: Context): Boolean? {
+        val pc = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("pc", null) ?: return null
+        val o = runCatching { JSONObject(pc) }.getOrNull() ?: return null
+        return if (o.has("enlazado")) o.optBoolean("enlazado") else null
+    }
 
     fun auto(ctx: Context): Boolean = ctx.getSharedPreferences(AJUSTES, Context.MODE_PRIVATE).getBoolean(CLAVE_AUTO, false)
     fun ponerAuto(ctx: Context, si: Boolean) { ctx.getSharedPreferences(AJUSTES, Context.MODE_PRIVATE).edit().putBoolean(CLAVE_AUTO, si).apply() }
@@ -178,15 +220,24 @@ object ElysiumFotos {
     /** Avisa cada vez que cambia algún estado (contesta Elysium o se manda algo); devuelve cómo dejar de escuchar. */
     fun escuchar(ctx: Context, alCambiar: () -> Unit): () -> Unit {
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val l = SharedPreferences.OnSharedPreferenceChangeListener { _, clave -> if (clave == "estados") alCambiar() }
+        val l = SharedPreferences.OnSharedPreferenceChangeListener { _, clave -> if (clave == "estados" || clave == "pc") alCambiar() }
         p.registerOnSharedPreferenceChangeListener(l)
         return { p.unregisterOnSharedPreferenceChangeListener(l) }
     }
 
-    /** Abre Elysium en la pantalla que arregla algo («enlazar» o «fotos»). */
+    /**
+     * Abre Elysium en la pantalla que arregla algo («enlazar» o «fotos»). Para enlazar, la acción ENLAZAR de la 3.4.0;
+     * con un Elysium más viejo, su pantalla de inicio con el extra elysium.pantalla.
+     */
     fun abrir(ctx: Context, pantalla: String): Boolean {
+        if (!instalada(ctx)) return false
+        val banderas = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        if (pantalla == "enlazar") {
+            val enlazar = Intent(ENLAZAR).setPackage(PAQUETE).addFlags(banderas)
+            if (enlazar.resolveActivity(ctx.packageManager) != null && runCatching { ctx.startActivity(enlazar); true }.getOrDefault(false)) return true
+        }
         val i = ctx.packageManager.getLaunchIntentForPackage(PAQUETE) ?: return false
-        i.putExtra("elysium.pantalla", pantalla).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        i.putExtra("elysium.pantalla", pantalla).addFlags(banderas)
         return runCatching { ctx.startActivity(i); true }.getOrDefault(false)
     }
 

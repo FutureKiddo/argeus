@@ -74,6 +74,7 @@ import com.nocheconfy.argeus.ui.Ambiente
 import com.nocheconfy.argeus.ui.piezas.BotonRedondo
 import com.nocheconfy.argeus.ui.piezas.Deslizador
 import com.nocheconfy.argeus.ui.piezas.Etiqueta
+import com.nocheconfy.argeus.ui.piezas.PildoraOscura
 import com.nocheconfy.argeus.ui.piezas.FotoDe
 import com.nocheconfy.argeus.ui.piezas.FotoQueSeQueda
 import com.nocheconfy.argeus.ui.piezas.Pildora
@@ -409,6 +410,16 @@ private fun PanelRecorte(t: Toma, r: Revelado, alCambiar: (Revelado) -> Unit) {
         ) { v -> alCambiar(r.copy(giro = (v * 2).roundToInt() / 2f)) }
         Spacer(Modifier.height(6.dp))
         BasicText("Toca dos veces la barra para dejarla recta.", style = texto(12.sp, Colores.Gris2))
+        // lo torcido que estaba el móvil al disparar (lo midió el nivel en ese momento): enderezar con un toque
+        val torcida = t.datos.inclinacion?.takeIf { abs(it) >= 0.3f && abs(it) <= 15f }
+        if (torcida != null) {
+            val giro = (-torcida * 2).roundToInt() / 2f
+            Spacer(Modifier.height(12.dp))
+            PildoraOscura(
+                "Enderezar como estaba el móvil (" + String.format(Locale.forLanguageTag("es"), "%.1f°", abs(torcida)) + ")",
+                Modifier.fillMaxWidth(), icono = Iconos.nivel, alto = 44.dp, habilitado = r.giro != giro,
+            ) { alCambiar(r.copy(giro = giro)) }
+        }
     }
 }
 

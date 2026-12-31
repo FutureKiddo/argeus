@@ -52,6 +52,7 @@ import com.nocheconfy.argeus.logica.Toma
 import com.nocheconfy.argeus.integracion.ElysiumFotos
 import com.nocheconfy.argeus.ui.Ambiente
 import com.nocheconfy.argeus.ui.Ruta
+import com.nocheconfy.argeus.ui.rememberElysium
 import com.nocheconfy.argeus.ui.Textos
 import com.nocheconfy.argeus.ui.compartido
 import com.nocheconfy.argeus.ui.piezas.BotonRedondo
@@ -79,7 +80,7 @@ fun PantallaFoto(amb: Ambiente, id: String) {
     val nav = amb.nav
     val sentidos = LocalSentidos.current
     val context = LocalContext.current
-    val elysiumDisponible = remember { ElysiumFotos.instalada(context) }
+    val elysium = rememberElysium()
     val tomas by acc.tomas.collectAsState()
     val vivas = remember(tomas) { tomas.filter { it.estado != Toma.Estado.DESCARTADA } }
     if (vivas.isEmpty()) { LaunchedEffect(Unit) { nav.volver() }; return }
@@ -188,8 +189,9 @@ fun PantallaFoto(amb: Ambiente, id: String) {
                 val peli = Pelicula.porId(t.revelado.pelicula)
                 val ficha = listOf(peli.nombre.takeIf { peli != Pelicula.NATURAL }, t.datos.ficha().ifEmpty { null }).filterNotNull().joinToString(" · ")
                 if (ficha.isNotEmpty()) BasicText(ficha, style = texto(13.sp, Colores.Tinta2).copy(textAlign = TextAlign.Center))
-                // «Mandar al PC» (solo con Elysium instalado): cómo va lo dice Elysium, que contesta a ReceptorFotosElysium
-                if (elysiumDisponible) {
+                // «Mandar al PC» (solo con Elysium Móvil, y su firma): cómo va lo dice Elysium, que contesta a
+                // ReceptorFotosElysium. Si Elysium dice que no tiene PC enlazado, el botón lleva a enlazarlo.
+                if (elysium.instalado) {
                     var estadoPc by remember(t.id) { mutableStateOf(ElysiumFotos.estado(context, t.id)) }
                     var enviando by remember(t.id) { mutableStateOf(false) }
                     DisposableEffect(t.id) {
@@ -197,12 +199,13 @@ fun PantallaFoto(amb: Ambiente, id: String) {
                         onDispose { dejar() }
                     }
                     val e = estadoPc
-                    val arreglo = e?.pantalla
+                    val arreglo = e?.pantalla ?: "enlazar".takeIf { elysium.faltaEnlazar && e != ElysiumFotos.Estado.EN_EL_PC }
                     Spacer(Modifier.height(10.dp))
                     PildoraOscura(
                         when {
                             enviando -> "Preparando la foto…"
                             e == ElysiumFotos.Estado.EN_EL_PC -> "En el PC"
+                            arreglo == "enlazar" -> "Enlaza tu PC"
                             arreglo != null -> "Abrir Elysium"
                             else -> "Mandar al PC"
                         },
@@ -227,7 +230,11 @@ fun PantallaFoto(amb: Ambiente, id: String) {
                             }
                         }
                     }
-                    val linea = if (e == ElysiumFotos.Estado.EN_EL_PC) "Si la borras del PC, tócalo para mandarla otra vez" else e?.texto?.takeIf { it.isNotEmpty() }
+                    val linea = when {
+                        e == ElysiumFotos.Estado.EN_EL_PC -> "Si la borras del PC, tócalo para mandarla otra vez"
+                        arreglo == "enlazar" -> ElysiumFotos.Estado.SIN_PC.texto
+                        else -> e?.texto?.takeIf { it.isNotEmpty() }
+                    }
                     if (linea != null) {
                         Spacer(Modifier.height(6.dp))
                         BasicText(linea, style = texto(13.sp, Colores.Gris).copy(textAlign = TextAlign.Center))

@@ -1,6 +1,7 @@
 package com.nocheconfy.argeus.ui
 
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
@@ -8,8 +9,10 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import com.nocheconfy.argeus.integracion.CERT_DEPURACION
 import com.nocheconfy.argeus.integracion.ElysiumFotos
 import com.nocheconfy.argeus.integracion.ReceptorFotosElysium
+import com.nocheconfy.argeus.integracion.elysiumDiceEnlazado
 import com.nocheconfy.argeus.integracion.estadoDe
 import com.nocheconfy.argeus.integracion.instalarElysium
 import com.nocheconfy.argeus.integracion.respuestaDeElysium
@@ -29,7 +32,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** «Mandar al PC» con Elysium: solo aparece si está instalado, el envío solo va apagado y cada foto dice cómo va. */
+/**
+ * «Mandar al PC» con Elysium: solo aparece si Elysium Móvil está instalado (y con su firma), se vuelve a mirar al volver
+ * a Argeus, el envío solo va apagado, cada foto dice cómo va y, sin PC enlazado, lleva a enlazarlo.
+ */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
@@ -58,10 +64,40 @@ class MandarAlPcTest {
         compose.onAllNodes(hasText("Mandar al PC")).assertCountEquals(0)
         compose.runOnIdle { b.nav.ir(Ruta.Ajustes) }
         compose.waitForIdle()
-        compose.bajarHasta(hasText("Argeus 0.5.0 · nada sale de tu móvil si no lo pides"))
-        compose.onAllNodes(hasText("Argeus 0.5.0 · nada sale de tu móvil si no lo pides")).assertCountEquals(1)
+        compose.bajarHasta(hasText("Argeus 0.6.0 · nada sale de tu móvil si no lo pides"))
+        compose.onAllNodes(hasText("Argeus 0.6.0 · nada sale de tu móvil si no lo pides")).assertCountEquals(1)
         compose.onAllNodes(hasText("Mandar al PC")).assertCountEquals(0)
         compose.onAllNodes(pulsar("Mandar al PC las fotos que guardes")).assertCountEquals(0)
+    }
+
+    @Test fun conOtraFirmaTampoco() {
+        // una app que se llama como Elysium, o un Elysium de depuración
+        instalarElysium(firmas = listOf(CERT_DEPURACION))
+        val t = guardada()
+        val b = foto(t)
+        compose.onAllNodes(hasText("Mandar al PC")).assertCountEquals(0)
+        compose.runOnIdle { b.nav.ir(Ruta.Ajustes) }
+        compose.waitForIdle()
+        compose.onAllNodes(pulsar("Mandar al PC las fotos que guardes")).assertCountEquals(0)
+        compose.onAllNodes(pulsar("Enlaza tu PC")).assertCountEquals(0)
+    }
+
+    @Test fun seVuelveAMirarAlVolverAArgeus() {
+        val t = guardada()
+        foto(t)
+        compose.onAllNodes(hasText("Mandar al PC")).assertCountEquals(0)
+        // se instala Elysium con Argeus abierta: se ve al volver a ella
+        instalarElysium()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        assertTrue(hay("Mandar al PC"))
+        // y si lo quitan, se va al volver
+        shadowOf(ctx.packageManager).deletePackage(ElysiumFotos.PAQUETE)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        compose.onAllNodes(hasText("Mandar al PC")).assertCountEquals(0)
     }
 
     @Test fun sinElysiumGuardarEsComoSiempre() {
@@ -148,11 +184,44 @@ class MandarAlPcTest {
         compose.waitForIdle()
         assertTrue(hay("Enlaza Elysium con tu PC"))
         compose.foto("pc/foto-sin-pc")
-        boton("Abrir Elysium")
+        // con un Elysium de antes de la 3.4.0 (sin ENLAZAR): su pantalla de inicio, con el extra
+        boton("Enlaza tu PC")
         val abierta = shadowOf(compose.activity).nextStartedActivity
         assertEquals(ElysiumFotos.PAQUETE, abierta?.component?.packageName)
         assertEquals("enlazar", abierta?.getStringExtra("elysium.pantalla"))
         assertTrue("no se vuelve a mandar: primero hay que enlazar", b.acc.alPc.isEmpty())
+    }
+
+    @Test fun sinPcEnlazadoLaFotoLlevaAEnlazar() {
+        // Elysium 3.4.0 dice que no tiene PC: el botón ya no manda, lleva a «Enlaza tu PC»
+        instalarElysium(conEnlazar = true)
+        elysiumDiceEnlazado(ctx, false)
+        val t = guardada()
+        val b = foto(t)
+        compose.onAllNodes(hasText("Mandar al PC")).assertCountEquals(0)
+        assertTrue(hay("Enlaza Elysium con tu PC"))
+        compose.foto("pc/foto-sin-enlazar")
+        boton("Enlaza tu PC")
+        val abierta = shadowOf(compose.activity).nextStartedActivity
+        assertEquals(ElysiumFotos.ENLAZAR, abierta?.action)
+        assertEquals(ElysiumFotos.PAQUETE, abierta?.`package`)
+        assertTrue(b.acc.alPc.isEmpty())
+        // ya enlazado, vuelve a ser «Mandar al PC»
+        compose.runOnIdle { elysiumDiceEnlazado(ctx, true) }
+        compose.waitForIdle()
+        assertTrue(hay("Mandar al PC"))
+    }
+
+    @Test fun sinPcEnlazadoAjustesLlevaAEnlazar() {
+        instalarElysium(conEnlazar = true)
+        elysiumDiceEnlazado(ctx, false)
+        compose.montar(inicio = listOf(Ruta.Visor, Ruta.Ajustes))
+        compose.bajarHasta(pulsar("Enlaza tu PC"))
+        compose.onAllNodes(pulsar("Mandar al PC las fotos que guardes")).assertCountEquals(0)
+        assertTrue(hay("Enlaza Elysium con tu PC y tus fotos podrán ir solas."))
+        compose.foto("pc/ajustes-sin-enlazar")
+        tocar(pulsar("Enlaza tu PC"))
+        assertEquals(ElysiumFotos.ENLAZAR, shadowOf(compose.activity).nextStartedActivity?.action)
     }
 
     // ------------------------------------------------------------------ al guardar, se ofrece una vez

@@ -111,6 +111,7 @@ class AccionesDemo(
             consejo = Consejo("Da un paso a tu izquierda", Consejo.Tipo.MUEVE, 6),
             giro = 0.4f,
             nivelado = true,
+            nivelValido = true,
             ultima = tomas.firstOrNull { it.estado != Toma.Estado.DESCARTADA },
             sesion = "demo-hoy",
             fotosSesion = 14,
@@ -143,6 +144,10 @@ class AccionesDemo(
     override val enfoque = MutableStateFlow<Enfoque?>(null)
     override val zoom = MutableStateFlow(1f)
     override val opciones = MutableStateFlow<Map<String, com.nocheconfy.argeus.logica.OpcionesCamara>>(emptyMap())
+    override val vitrina = MutableStateFlow(com.nocheconfy.argeus.logica.Vitrina())
+    override val efecto = MutableStateFlow(com.nocheconfy.argeus.logica.EfectoCamara.NINGUNO)
+    override fun ponerVitrina(v: com.nocheconfy.argeus.logica.Vitrina) { vitrina.value = v }
+    override fun ponerEfecto(e: com.nocheconfy.argeus.logica.EfectoCamara) { efecto.value = e }
     override val tomas = MutableStateFlow(tomasIniciales)
     override val guias = MutableStateFlow(
         listOf(
@@ -226,10 +231,46 @@ class AccionesDemo(
         val id = "nueva-$nuevas"
         val momento = ahora() + nuevas * 1000L
         val op = opciones.value[e.pelicula.id] ?: com.nocheconfy.argeus.logica.OpcionesCamara()
-        val r = Revelado(pelicula = e.pelicula.id, ajustes = mandos.value.ajustesBlanco, recorte = buscador.recorteFoto() ?: e.propuesta?.recorte?.takeIf { e.plano != Plano.AUTO }, marco = op.marcoDe(e.pelicula), efectos = op.efectosDe(e.pelicula))
-        val t = Toma(id, Escenas.archivo(ESCENA_VISOR, 500 + nuevas), momento, revelado = r, datos = DatosToma(focalEquivalente = 26, apertura = 1.8f, tiempo = 1.0 / 120, iso = 200, momento = LocalDateTime.of(hoy, hora), camara = "Demo"), ancho = 3000, alto = 4000)
+        val ef = efecto.value
+        // lo mismo que la cámara de verdad: se guarda la zona clara del visor (nunca el encuadre automático)
+        val montaje = com.nocheconfy.argeus.logica.Encaje.Montaje(e.orientacion, frontal.value, frontal.value)
+        val recorte = com.nocheconfy.argeus.logica.Encaje.recorteAlDisparar(
+            buscador.recorteFoto(), com.nocheconfy.argeus.logica.Encaje.zona(e.proporcion, e.plano, e.propuesta, e.pelicula.esCamara), montaje,
+        )
+        val r = Revelado(
+            pelicula = e.pelicula.id, ajustes = mandos.value.ajustesBlanco, recorte = recorte,
+            marco = ef.marco(e.pelicula, op, LocalDateTime.of(hoy, hora)), efectos = ef.efectos(e.pelicula, op, com.nocheconfy.argeus.logica.EfectoCamara.semillaDe(momento)),
+        )
+        val t = Toma(id, Escenas.archivo(ESCENA_VISOR, 500 + nuevas), momento, revelado = r, datos = DatosToma(focalEquivalente = 26, apertura = 1.8f, tiempo = 1.0 / 120, iso = 200, momento = LocalDateTime.of(hoy, hora), camara = "Demo", inclinacion = e.giro.takeIf { e.nivelValido }), ancho = if (com.nocheconfy.argeus.logica.Encaje.enHorizontal(e.orientacion)) 4000 else 3000, alto = if (com.nocheconfy.argeus.logica.Encaje.enHorizontal(e.orientacion)) 3000 else 4000)
         tomas.value = listOf(t) + tomas.value
         cambiar { it.copy(ultima = t, fotosSesion = it.fotosSesion + 1) }
+    }
+
+    /** El nivel de la demo: quieto y casi recto, hasta que le llegan muestras de un sensor (el del emulador o las pruebas). */
+    private val nivel = com.nocheconfy.argeus.logica.NivelEnVivo()
+    private var conSensor = false
+
+    override fun sensor(gx: Float, gy: Float, gz: Float, ahoraMs: Long) {
+        conSensor = true
+        val l = nivel.muestra(gx, gy, gz, ahoraMs) ?: return
+        cambiar { it.copy(giro = l.giro, nivelado = l.nivelado, nivelValido = l.valido, mirando = l.mirando, orientacion = l.orientacion) }
+    }
+
+    override fun calibrarNivel(): Float? {
+        if (conSensor) return nivel.horizonte.calibrar()?.also { cambiar { e -> e.copy(giro = 0f, nivelado = true) } }
+        val e = estado.value
+        if (!e.nivelValido || kotlin.math.abs(e.giro) > 5f) return null
+        cambiar { it.copy(giro = 0f, nivelado = true) }
+        return e.giro
+    }
+
+    override fun ponerCalibracionNivel(grados: Float) { nivel.horizonte.calibracion = grados }
+
+    override fun reiniciarNivel() {
+        // sin sensor (las capturas de la demo), el nivel quieto de siempre
+        if (!conSensor) return
+        nivel.reiniciar()
+        cambiar { it.copy(nivelValido = false, nivelado = false, giro = 0f) }
     }
 
     override fun ponerZoom(z: Float) {

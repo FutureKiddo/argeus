@@ -652,7 +652,7 @@ private fun Ordenando(amb: Ambiente, algunas: Boolean, pedirMas: () -> Unit) {
 
 /** Una capa encima de todo (con el fondo oscurecido): arriba, bajo la cabecera, o abajo, sobre los botones. */
 @Composable
-private fun Capa(visible: Boolean, alCerrar: () -> Unit, abajo: Boolean = false, contenido: @Composable () -> Unit) {
+internal fun Capa(visible: Boolean, alCerrar: () -> Unit, abajo: Boolean = false, contenido: @Composable () -> Unit) {
     AnimatedVisibility(visible, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
         Box(Modifier.fillMaxSize().background(Colores.Velo).pulsable(Sonido.Cerrar, null, escala = 1f, etiqueta = "Cerrar") { alCerrar() })
     }

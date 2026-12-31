@@ -154,6 +154,7 @@ class Base(contexto: Context) : SQLiteOpenHelper(contexto, Nombres.BASE, null, 1
             d.modo?.let { put("modo", it) }
             if (d.ultraHdr) put("ultraHdr", true)
             d.megapixeles?.let { put("mp", it.toDouble()) }
+            d.inclinacion?.let { put("inclinacion", it.toDouble()) }
         }
 
         fun datos(o: JSONObject) = DatosToma(
@@ -168,6 +169,7 @@ class Base(contexto: Context) : SQLiteOpenHelper(contexto, Nombres.BASE, null, 1
             modo = o.optString("modo", "").ifEmpty { null },
             ultraHdr = o.optBoolean("ultraHdr", false),
             megapixeles = o.optDouble("mp", 0.0).toFloat().takeIf { it > 0f },
+            inclinacion = if (o.has("inclinacion")) o.optDouble("inclinacion", 0.0).toFloat() else null,
         )
     }
 }

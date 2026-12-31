@@ -5,6 +5,7 @@ import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.util.Range
+import android.util.Rational
 import android.util.Size
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -18,6 +19,9 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceOrientedMeteringPointFactory
+import androidx.camera.core.UseCase
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.ViewPort
 import androidx.camera.extensions.ExtensionMode
 import androidx.camera.extensions.ExtensionsManager
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -27,6 +31,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.nocheconfy.argeus.logica.DatosToma
+import com.nocheconfy.argeus.logica.Encaje
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -57,7 +62,8 @@ enum class ModoFabricante(val nombre: String, val extension: Int) {
 
 /**
  * La cámara de Argeus sobre CameraX: vista previa, foto a la resolución más alta del sensor y análisis de cada
- * fotograma (para la guía, el encuadre y la luz). Además, los mandos manuales de Camera2 (ISO, velocidad, enfoque),
+ * fotograma (para la guía, el encuadre y la luz), los tres montados juntos con un ViewPort de 3:4 para que vean
+ * exactamente lo mismo (lo que ves es lo que sale; el zoom de CameraX vale para los tres). Además, los mandos manuales de Camera2 (ISO, velocidad, enfoque),
  * la compensación, el zoom, el flash, enfocar donde tocas, el RAW, el Ultra HDR y los modos del fabricante.
  */
 @OptIn(ExperimentalCamera2Interop::class)
@@ -117,6 +123,33 @@ class Camara(private val contexto: Context, private val analizador: Analizador) 
     /** Selfis como en un espejo (lo normal): la foto de la cámara de delante sale igual que se ve al hacerla. */
     @Volatile var espejo = true
 
+    /**
+     * Cómo sujetas el móvil (0, 90, 180, 270: la rotación de pantalla de Android en grados). La pantalla va siempre en
+     * vertical, pero la foto se guarda derecha: en horizontal si lo sujetas en horizontal.
+     */
+    @Volatile var orientacion = 0
+        private set
+
+    fun orientar(grados: Int) {
+        orientacion = ((grados % 360) + 360) % 360
+        analizador.orientacion = orientacion
+        captura?.targetRotation = Encaje.rotacionDe(orientacion, pantalla)
+    }
+
+    /**
+     * La rotación de la pantalla respecto a la postura de fábrica del aparato (Surface.ROTATION_*): 0 en un móvil; en
+     * una tableta que de fábrica va en horizontal, la app (siempre en vertical) va a 90 o 270. Se lee al encender.
+     */
+    @Volatile private var pantalla = android.view.Surface.ROTATION_0
+
+    private fun leerPantalla(): Int = runCatching {
+        contexto.getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY).rotation
+    }.getOrDefault(android.view.Surface.ROTATION_0)
+
+    /** Cómo sale la foto ahora (para pasar lo del visor a la foto). */
+    fun montaje() = Encaje.Montaje(orientacion, frontal, frontal && espejo)
+
     // lo que se manda a Camera2 a la vez (si se manda por separado, lo último pisa lo anterior)
     private var exposicionActual: Exposicion = Exposicion.Auto()
     private var dioptrias: Float? = null
@@ -134,6 +167,7 @@ class Camara(private val contexto: Context, private val analizador: Analizador) 
         this.frontal = frontal
         this.calidad = calidad
         this.modo = modo
+        pantalla = leerPantalla()
         val p = proveedor ?: obtenerProveedor().also { proveedor = it }
         val ext = extensiones ?: runCatching { esperar(ExtensionsManager.getInstanceAsync(contexto, p)) }.getOrNull().also { extensiones = it }
         p.unbindAll()
@@ -166,6 +200,7 @@ class Camara(private val contexto: Context, private val analizador: Analizador) 
         val preview = Preview.Builder().setResolutionSelector(vistaSel).build().also { it.surfaceProvider = vista }
         fun crearFoto(c: Calidad) = ImageCapture.Builder()
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+            .setTargetRotation(Encaje.rotacionDe(orientacion, pantalla))
             .setJpegQuality(100)
             .setResolutionSelector(fotoSel)
             .apply {
@@ -186,26 +221,34 @@ class Camara(private val contexto: Context, private val analizador: Analizador) 
             )
             .build()
         analizador.frontal = frontal
+        analizador.orientacion = orientacion
         analisis.setAnalyzer(hilo, analizador)
+
+        // los tres juntos con el mismo campo: el 3:4 en vertical (la pantalla va siempre en vertical; en una tableta
+        // que de fábrica va en horizontal, la pantalla va girada y el campo se mide así, como se ve)
+        val puerto = ViewPort.Builder(Rational(Encaje.ANCHO, Encaje.ALTO), pantalla)
+            .setScaleType(ViewPort.FILL_CENTER)
+            .build()
+        fun grupo(vararg casos: UseCase) = UseCaseGroup.Builder().setViewPort(puerto).apply { casos.forEach { addUseCase(it) } }.build()
 
         // si el móvil no deja esa combinación, se va probando lo siguiente: sin la calidad pedida, sin el análisis, sin el modo
         var foto = crearFoto(calidadReal)
         var usada = calidadReal
         var sinAnalisis = false
         var modoFinal = modoReal
-        val c = runCatching { p.bindToLifecycle(dueno, sel, preview, foto, analisis) }
+        val c = runCatching { p.bindToLifecycle(dueno, sel, grupo(preview, foto, analisis)) }
             .recoverCatching {
                 p.unbindAll(); foto = crearFoto(Calidad.MAXIMA); usada = Calidad.MAXIMA
-                p.bindToLifecycle(dueno, sel, preview, foto, analisis)
+                p.bindToLifecycle(dueno, sel, grupo(preview, foto, analisis))
             }
             .recoverCatching {
                 p.unbindAll(); sinAnalisis = true
-                p.bindToLifecycle(dueno, sel, preview, foto)
+                p.bindToLifecycle(dueno, sel, grupo(preview, foto))
             }
             .getOrElse {
                 p.unbindAll(); sinAnalisis = false
                 modoFinal = ModoFabricante.NINGUNO
-                p.bindToLifecycle(dueno, base, preview, foto, analisis)
+                p.bindToLifecycle(dueno, base, grupo(preview, foto, analisis))
             }
         modoUsado = modoFinal
         camara = c

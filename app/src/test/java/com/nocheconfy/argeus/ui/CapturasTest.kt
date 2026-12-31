@@ -111,19 +111,19 @@ class CapturasTest(private val datos: String, private val letra: Float) {
         compose.foto("visor/delante/$nombre")
     }
 
-    /** Las cámaras de antes: la lista, una elegida (con su nombre en grande) y otra con la imagen en directo. */
+    /** Las cámaras de antes, cada una con su aparato: la compacta, el móvil deslizante y otra con la imagen en directo. */
     @Test fun visorCamaras() {
         compose.montar(tomas(), letra = letra)
         compose.onNode(hasText("Cámaras") and hasClickAction()).performClick()
         compose.waitForIdle()
-        compose.foto("visor/camaras/$nombre-1lista")
+        compose.foto("visor/camaras/$nombre-1agata")
         if (datos != "tipico" && datos != "lleno") return
-        compose.bajarHasta(pulsar("Usar Ágata 2 MP"))
-        compose.onNode(pulsar("Usar Ágata 2 MP")).performClick()
+        compose.bajarHasta(pulsar("Usar Píxel 1.3"))
+        compose.onAllNodes(pulsar("Usar Píxel 1.3")).onFirst().performClick()
         compose.waitForIdle()
-        compose.foto("visor/camaras/$nombre-2agata")
+        compose.foto("visor/camaras/$nombre-2pixel")
         compose.bajarHasta(pulsar("Usar Bronce B/N"))
-        compose.onNode(pulsar("Usar Bronce B/N")).performClick()
+        compose.onAllNodes(pulsar("Usar Bronce B/N")).onFirst().performClick()
         compose.mainClock.advanceTimeBy(3000)
         compose.waitForIdle()
         compose.foto("visor/camaras/$nombre-3bronce")

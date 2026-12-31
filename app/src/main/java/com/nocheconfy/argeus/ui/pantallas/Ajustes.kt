@@ -36,6 +36,7 @@ import com.nocheconfy.argeus.integracion.ElysiumFotos
 import com.nocheconfy.argeus.ui.Ambiente
 import com.nocheconfy.argeus.ui.Ruta
 import com.nocheconfy.argeus.ui.Textos
+import com.nocheconfy.argeus.ui.rememberElysium
 import com.nocheconfy.argeus.ui.piezas.Interruptor
 import com.nocheconfy.argeus.ui.piezas.PildoraOscura
 import com.nocheconfy.argeus.ui.piezas.Seccion
@@ -68,7 +69,7 @@ fun PantallaAjustes(amb: Ambiente) {
     val recien = recienAbierta()
     val enPapelera = tomas.count { it.estado == Toma.Estado.DESCARTADA }
     var mandarElysiumAuto by remember { mutableStateOf(ElysiumFotos.auto(context)) }
-    val elysiumDisponible = remember { ElysiumFotos.instalada(context) }
+    val elysium = rememberElysium()
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = rellenoPagina(abajo = 40.dp)) {
         item("cabecera") { Cabecera(amb, Modifier.entrada(0, recien)) }
@@ -82,6 +83,24 @@ fun PantallaAjustes(amb: Ambiente) {
                 Opcion(Iconos.nivel, "Nivel", "Una línea que se pone lila cuando el móvil está recto.") {
                     Interruptor(p.nivel, "Nivel") { amb.ponerPrefs(p.copy(nivel = it)) }
                 }
+                if (p.nivel) Opcion(
+                    Iconos.nivel, "Calibrar el nivel",
+                    if (p.calibracionNivel != 0f) "Calibrado: corrige " + String.format(java.util.Locale.forLanguageTag("es"), "%.1f", p.calibracionNivel) + "°. Apoya el móvil recto y vuelve a tocar para repetirlo."
+                    else "Si marca torcido con el móvil recto: apóyalo recto (de pie o tumbado) y toca «Calibrar».",
+                ) {
+                    PildoraOscura("Calibrar", icono = Iconos.nivel, alto = 40.dp) {
+                        val c = amb.acc.calibrarNivel()
+                        if (c != null) {
+                            amb.ponerPrefs(p.copy(calibracionNivel = c))
+                            nav.avisar("Nivel calibrado", if (p.calibracionNivel != 0f || c != 0f) "Quitar" else null) {
+                                amb.ponerPrefs(amb.prefs().copy(calibracionNivel = 0f))
+                            }
+                        } else nav.avisar("Pon el móvil casi recto (de pie o tumbado) para calibrar")
+                    }
+                }
+                if (p.nivel && p.calibracionNivel != 0f) PildoraOscura(
+                    "Quitar la calibración", Modifier.fillMaxWidth().padding(top = 6.dp), icono = Iconos.cerrar,
+                ) { amb.ponerPrefs(p.copy(calibracionNivel = 0f)); nav.avisar("Nivel sin calibrar") }
                 Opcion(Iconos.selfi, "Selfis como en un espejo", "La foto sale igual que la ves al hacerla.") {
                     Interruptor(p.espejo, "Selfis como en un espejo") { amb.ponerPrefs(p.copy(espejo = it)) }
                 }
@@ -134,8 +153,27 @@ fun PantallaAjustes(amb: Ambiente) {
                     Icono(Iconos.derecha, Colores.Gris2, tam = 18.dp)
                 }
                 Opcion(Iconos.descargar, "Al revelar", "La foto revelada se guarda en tu galería, en el álbum Argeus. La original no se toca.") {}
-                // solo con Elysium instalado: es Elysium quien las sube a tu PC (en la Wi-Fi de casa, cifradas)
-                if (elysiumDisponible) Opcion(Iconos.compartir, "Mandar al PC", "Las fotos y los collages que guardes van solos a tu PC, con Elysium. Cada foto tiene también su botón.") {
+                // solo con Elysium Móvil (y su firma): es Elysium quien las sube a tu PC (cifradas). Sin PC enlazado,
+                // la opción lleva a enlazarlo.
+                if (elysium.faltaEnlazar) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .pulsable(Sonido.Abrir, Haptica.Toque, etiqueta = "Enlaza tu PC") {
+                                if (!ElysiumFotos.abrir(context, "enlazar")) nav.avisar("No se ha podido abrir Elysium")
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.padding(end = 14.dp)) { Icono(Iconos.compartir, Colores.Iris, tam = 22.dp) }
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                            BasicText("Mandar al PC", style = fuerte(16.sp))
+                            Spacer(Modifier.height(2.dp))
+                            BasicText("Enlaza Elysium con tu PC y tus fotos podrán ir solas.", style = texto(13.sp, Colores.Gris))
+                        }
+                        Icono(Iconos.derecha, Colores.Gris2, tam = 18.dp)
+                    }
+                } else if (elysium.instalado) Opcion(Iconos.compartir, "Mandar al PC", "Las fotos y los collages que guardes van solos a tu PC, con Elysium. Cada foto tiene también su botón.") {
                     Interruptor(mandarElysiumAuto, "Mandar al PC las fotos que guardes") {
                         mandarElysiumAuto = it
                         ElysiumFotos.ponerAuto(context, it)

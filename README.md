@@ -23,8 +23,11 @@ Antes se llamaba Iridia. Su nombre viene de Argos, el gigante de cien ojos que l
 
 ## Qué hace
 
-- **Buscar foto:** marca los mejores encuadres de lo que ves, cada uno con su nota, y te dice hacia dónde mover el móvil.
-- **Películas y cámaras:** carretes y diecisiete cámaras de antes, cada una con su color, su grano, su flash y su marco.
+- **Lo que ves es lo que sale:** la foto sale entera, sin zoom ni enderezado a escondidas. Si eliges una proporción o un plano, se guarda justo la zona clara del visor.
+- **Buscar foto:** marca los mejores encuadres de lo que ves, cada uno con su nota, y te dice hacia dónde mover el móvil. El encuadre elegido se queda pegado a la escena aunque te muevas despacio.
+- **Nivel:** sigue al sensor del móvil, avisa si miras al suelo o al cielo y se puede calibrar. Si una foto sale torcida, el editor ofrece «Enderezar» con el ángulo que tenía el móvil.
+- **En horizontal:** la foto sale en horizontal, y el encuadre, Buscar foto y la guía de pose ven a la gente de pie.
+- **Películas y cámaras:** carretes y diecisiete cámaras de antes, cada una con su dibujo, su color, su grano, su flash y su marco, y efectos para todas: la fecha, un borde blanco, fugas de luz, un velo de sueño o polvo.
 - **Guía de pose:** una foto de tu galería como guía; dispara sola cuando tu pose coincide.
 - **Pro:** la luz, el blanco y el enfoque a mano.
 - **Al PC:** manda tus fotos a tu ordenador con Elysium, por la Wi-Fi de casa.
@@ -34,7 +37,7 @@ Antes se llamaba Iridia. Su nombre viene de Argos, el gigante de cien ojos que l
 
 - **APK:** en [la última versión](https://github.com/FutureKiddo/argeus/releases/latest).
 - **Tienda de Elysium:** en Elysium para Android o en Ágora, en el PC, busca Argeus y pulsa Instalar.
-- **Si tenías Iridia:** con la Tienda de Elysium el cambio se hace solo. A mano, instala primero `Argeus-antes-0.4.1-puente.apk` encima de Iridia y luego `Argeus-0.5.0.apk`: al abrir Argeus se trae tus fotos, tus guías y tus ajustes, y después te ofrece quitar Iridia.
+- **Si tenías Iridia:** con la Tienda de Elysium el cambio se hace solo. A mano, instala primero `Argeus-antes-0.4.1-puente.apk` encima de Iridia y luego `Argeus-0.6.0.apk`: al abrir Argeus se trae tus fotos, tus guías y tus ajustes, y después te ofrece quitar Iridia.
 
 ## Desarrollo
 

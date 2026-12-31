@@ -194,10 +194,12 @@ class EncuadreTest {
         assertTrue("u = $u", u < 0.45f)
     }
 
-    @Test fun torcidoSeEndereza() {
+    @Test fun torcidoNoSeEnderezaAEscondidas() {
+        // antes se enderezaba y, para no enseñar esquinas vacías, se acercaba la foto: un zoom escondido.
+        // Ahora la foto sale como la ves; el nivel avisa y el editor ofrece «Enderezar».
         val p = Encuadrador.proponer(emptyList(), Proporcion.P3_4, 3000, 4000, giroGrados = 4f)
-        assertEquals(-4f, p.giro, 0.001f)
-        assertTrue(p.zoom > 1f)
+        assertEquals(0f, p.giro, 0.001f)
+        assertEquals(1f, p.zoom, 0.001f)
         assertTrue(Horizonte.escalaDentroDeGiro(3000, 4000, 0f, 0.75f) == 1f)
     }
 

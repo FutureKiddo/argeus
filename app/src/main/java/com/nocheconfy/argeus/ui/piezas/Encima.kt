@@ -33,6 +33,7 @@ import com.nocheconfy.argeus.logica.Comparar
 import com.nocheconfy.argeus.logica.Esqueleto
 import com.nocheconfy.argeus.logica.Guia
 import com.nocheconfy.argeus.logica.HUESOS
+import com.nocheconfy.argeus.logica.Horizonte
 import com.nocheconfy.argeus.logica.Recorte
 import com.nocheconfy.argeus.ui.Enfoque
 import com.nocheconfy.argeus.ui.tema.Colores
@@ -60,11 +61,36 @@ private val ConvRecorte = TwoWayConverter<Recorte, AnimationVector4D>(
 )
 
 /**
- * El encuadre que propone Argeus: cuatro esquinas Iris que se mueven con muelle cuando cambia la propuesta,
- * y fuera del encuadre la imagen se oscurece un poco.
+ * La zona que se guarda: con una proporción o un plano elegido, lo de fuera se oscurece y una línea fina marca el
+ * borde. Lo que se ve claro es exactamente lo que sale en la foto (el original se guarda entero). Null = todo.
  */
 @Composable
-fun EsquinasEncuadre(recorte: Recorte?, modifier: Modifier = Modifier) {
+fun ZonaClara(zona: Recorte?, modifier: Modifier = Modifier) {
+    val menos = LocalMenosMovimiento.current
+    val r = zona ?: Recorte(0f, 0f, 1f, 1f)
+    val anim = remember { Animatable(r, ConvRecorte) }
+    val alfa by animateFloatAsState(if (zona == null) 0f else 1f, tween(220), label = "alfa")
+    LaunchedEffect(r) { if (menos) anim.snapTo(r) else anim.animateTo(r, spring(0.86f, 420f)) }
+    Canvas(modifier.fillMaxSize()) {
+        if (alfa <= 0f) return@Canvas
+        val a = anim.value
+        val x0 = a.x * size.width; val y0 = a.y * size.height
+        val x1 = (a.x + a.ancho) * size.width; val y1 = (a.y + a.alto) * size.height
+        val velo = Color.Black.copy(alpha = 0.62f * alfa)
+        drawRect(velo, Offset.Zero, Size(size.width, y0))
+        drawRect(velo, Offset(0f, y1), Size(size.width, size.height - y1))
+        drawRect(velo, Offset(0f, y0), Size(x0, y1 - y0))
+        drawRect(velo, Offset(x1, y0), Size(size.width - x1, y1 - y0))
+        drawRect(Color.White.copy(alpha = 0.7f * alfa), Offset(x0, y0), Size(x1 - x0, y1 - y0), style = Stroke(1.dp.toPx()))
+    }
+}
+
+/**
+ * El encuadre que propone Argeus: cuatro esquinas Iris que se mueven con muelle cuando cambia la propuesta. Es solo
+ * una guía (la foto no se recorta a ellas); con [velo], fuera del encuadre la imagen se oscurece un poco.
+ */
+@Composable
+fun EsquinasEncuadre(recorte: Recorte?, modifier: Modifier = Modifier, velo: Boolean = true) {
     val menos = LocalMenosMovimiento.current
     val r = recorte ?: Recorte(0f, 0f, 1f, 1f)
     val anim = remember { Animatable(r, ConvRecorte) }
@@ -75,11 +101,13 @@ fun EsquinasEncuadre(recorte: Recorte?, modifier: Modifier = Modifier) {
         val a = anim.value
         val x0 = a.x * size.width; val y0 = a.y * size.height
         val x1 = (a.x + a.ancho) * size.width; val y1 = (a.y + a.alto) * size.height
-        val velo = Color.Black.copy(alpha = 0.32f * alfa)
-        drawRect(velo, Offset.Zero, Size(size.width, y0))
-        drawRect(velo, Offset(0f, y1), Size(size.width, size.height - y1))
-        drawRect(velo, Offset(0f, y0), Size(x0, y1 - y0))
-        drawRect(velo, Offset(x1, y0), Size(size.width - x1, y1 - y0))
+        if (velo) {
+            val v = Color.Black.copy(alpha = 0.32f * alfa)
+            drawRect(v, Offset.Zero, Size(size.width, y0))
+            drawRect(v, Offset(0f, y1), Size(size.width, size.height - y1))
+            drawRect(v, Offset(0f, y0), Size(x0, y1 - y0))
+            drawRect(v, Offset(x1, y0), Size(size.width - x1, y1 - y0))
+        }
         val l = 24.dp.toPx()
         val g = 3.dp.toPx()
         val c = Colores.Iris.copy(alpha = alfa)
@@ -92,31 +120,65 @@ fun EsquinasEncuadre(recorte: Recorte?, modifier: Modifier = Modifier) {
 }
 
 /**
- * El nivel: una línea partida en el centro que gira con el móvil. Al quedar recto se vuelve Iris, se junta en una
- * sola línea y vibra una vez (sin sonido: el nivel no debe molestar).
+ * El nivel: una línea partida en el centro que marca el horizonte de verdad (va paralela a lo que ves: si el móvil se
+ * tuerce, ella no). Las marcas tenues son el móvil recto en la postura en que lo sujetas (vertical u horizontal). Al
+ * quedar recto se vuelve Iris, se junta en una sola línea y vibra una vez (sin sonido: el nivel no debe molestar).
+ * Sin [valido] (mirando al suelo o al cielo) no se pinta; al volver, empieza de cero, sin el ángulo de antes.
  */
 @Composable
-fun Nivel(giro: Float, nivelado: Boolean, modifier: Modifier = Modifier) {
+fun Nivel(giro: Float, nivelado: Boolean, modifier: Modifier = Modifier, valido: Boolean = true, orientacion: Int = 0) {
     val sentidos = LocalSentidos.current
     val vista = LocalView.current
-    val g by animateFloatAsState(giro.coerceIn(-45f, 45f), spring(0.9f, 300f), label = "giro")
+    val menos = LocalMenosMovimiento.current
+    val limite = Horizonte.GIRO_MAXIMO
+    // un solo ángulo para la línea (la postura más lo torcido): al pasar de vertical a horizontal, el móvil casi no se
+    // ha movido y la línea tampoco (si se animaran por separado, daría un latigazo)
+    val total = remember { Animatable(orientacion + giro.coerceIn(-limite, limite)) }
+    var eraValido by remember { mutableStateOf(valido) }
+    LaunchedEffect(giro, valido, orientacion) {
+        val destino = cercano(total.value, orientacion + giro.coerceIn(-limite, limite))
+        val deGolpe = !eraValido || menos
+        eraValido = valido
+        // un muelle duro: sigue al sensor sin quedarse atrás (el suavizado ya lo hace el nivel)
+        if (deGolpe) total.snapTo(destino) else total.animateTo(destino, spring(1f, 1500f))
+    }
+    // las marcas tenues: el móvil recto en la postura en que lo sujetas
+    val base = remember { Animatable(orientacion.toFloat()) }
+    LaunchedEffect(orientacion) {
+        val destino = cercano(base.value, orientacion.toFloat())
+        if (menos) base.snapTo(destino) else base.animateTo(destino, spring(0.9f, 400f))
+    }
+    val visible by animateFloatAsState(if (valido) 1f else 0f, tween(160), label = "visible")
     val color by animateColorAsState(if (nivelado) Colores.Iris else Color.White.copy(alpha = 0.7f), tween(200), label = "color")
     val hueco by animateFloatAsState(if (nivelado) 0f else 1f, Muelles.espacial(), label = "hueco")
     var antes by remember { mutableStateOf(nivelado) }
     LaunchedEffect(nivelado) { if (nivelado && !antes) sentidos.sentir(Haptica.Umbral, vista); antes = nivelado }
     Canvas(modifier.fillMaxSize()) {
+        if (visible <= 0f) return@Canvas
         val largo = size.width * 0.16f
         val h = 14.dp.toPx() * hueco
         val grosor = 2.dp.toPx()
-        rotate(-g, center) {
-            drawLine(color, Offset(center.x - h - largo, center.y), Offset(center.x - h, center.y), grosor, StrokeCap.Round)
-            drawLine(color, Offset(center.x + h, center.y), Offset(center.x + h + largo, center.y), grosor, StrokeCap.Round)
+        val c = color.copy(alpha = color.alpha * visible)
+        // el horizonte de verdad: en la pantalla gira lo mismo que la imagen (al revés que el móvil)
+        rotate(total.value, center) {
+            drawLine(c, Offset(center.x - h - largo, center.y), Offset(center.x - h, center.y), grosor, StrokeCap.Round)
+            drawLine(c, Offset(center.x + h, center.y), Offset(center.x + h + largo, center.y), grosor, StrokeCap.Round)
         }
-        // la referencia fija (el horizonte de verdad), muy tenue
-        if (!nivelado) {
-            drawLine(Color.White.copy(alpha = 0.25f), Offset(center.x - largo * 0.35f - h, center.y), Offset(center.x - h - 2f, center.y), 1.dp.toPx())
+        // la referencia fija (el móvil recto), muy tenue
+        if (!nivelado) rotate(base.value, center) {
+            val r = Color.White.copy(alpha = 0.3f * visible)
+            drawLine(r, Offset(center.x - h - largo - 18.dp.toPx(), center.y), Offset(center.x - h - largo - 6.dp.toPx(), center.y), 1.5.dp.toPx())
+            drawLine(r, Offset(center.x + h + largo + 6.dp.toPx(), center.y), Offset(center.x + h + largo + 18.dp.toPx(), center.y), 1.5.dp.toPx())
         }
     }
+}
+
+/** [a] grados dando la vuelta por el camino más corto desde [desde] (sin saltos de 360° al cruzar el 0). */
+private fun cercano(desde: Float, a: Float): Float {
+    var x = a
+    while (x - desde > 180f) x -= 360f
+    while (x - desde < -180f) x += 360f
+    return x
 }
 
 /** El cuadro de enfoque: aparece grande, se encoge con rebote hasta su sitio y, al rato, se queda tenue. */

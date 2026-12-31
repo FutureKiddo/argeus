@@ -365,7 +365,7 @@ class FlujosTest {
     @Test fun atrasDesdeCadaPagina() {
         val b = compose.montar()
         val t = b.tomas.first { it.estado == Toma.Estado.GUARDADA }
-        for (r in listOf(Ruta.Carrete, Ruta.Ajustes, Ruta.Papelera, Ruta.Repaso, Ruta.Ordenar, Ruta.Foto(t.id), Ruta.Revelado(t.id), Ruta.Collage(b.tomas.take(3).map { it.id }))) {
+        for (r in listOf(Ruta.Carrete, Ruta.Ajustes, Ruta.Papelera, Ruta.Repaso, Ruta.Ordenar, Ruta.Vitrina, Ruta.Foto(t.id), Ruta.Revelado(t.id), Ruta.Collage(b.tomas.take(3).map { it.id }))) {
             compose.runOnIdle { b.nav.ir(r) }
             compose.waitForIdle()
             atrasDelSistema()
@@ -381,8 +381,8 @@ class FlujosTest {
 
     @Test fun camaraDeAntesConSuMarco() {
         val b = compose.montar()
+        // «Cámaras» abre la primera de la vitrina, con su aparato entero
         boton("Cámaras")
-        clic("Usar Ágata 2 MP")
         assertEquals("agata", b.acc.estado.value.pelicula.id)
         assertTrue(Sonido.Look in b.sentidos.oidos)
         dispararYEsperar()
@@ -394,7 +394,8 @@ class FlujosTest {
         compose.waitForIdle()
         assertEquals("coral", b.acc.estado.value.pelicula.id)
         // una película no trae marco
-        boton("Películas")
+        clic("Volver a las películas")
+        assertEquals("vuelve a la última película", "atica200", b.acc.estado.value.pelicula.id)
         clic("Usar Egeo 400")
         dispararYEsperar()
         assertEquals(Marco.Ninguno, b.tomas.first().revelado.marco)
